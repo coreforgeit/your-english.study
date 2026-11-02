@@ -9,14 +9,16 @@ from task_queue.tasks import (
     send_daily_word_learning_reminder as reminder_message,
     send_word_status_changed_notification as status_notification_message,
 )
-from worker.analytics.vocabulary.tasks import record_word_repetition
-from worker.notifications.tasks import (
+from worker.broker import broker
+from worker.tasks import (
     check_new_words_milestone_notification,
+    record_learned_word,
+    record_word_repetition,
+    review_word,
+    save_text_model_usage,
+    send_daily_word_learning_reminder,
     send_word_status_changed_notification,
 )
-from worker.reminders.tasks import send_daily_word_learning_reminder
-from worker.usage.tasks import save_text_model_usage
-from worker.vocabulary.tasks import record_learned_word, review_word
 
 
 class WorkerTaskContractTest(unittest.TestCase):
@@ -40,3 +42,4 @@ class WorkerTaskContractTest(unittest.TestCase):
         for message, worker_task in task_pairs:
             with self.subTest(task_name=message.task_name):
                 self.assertEqual(message.task_name, worker_task.task_name)
+                self.assertIs(broker.find_task(message.task_name), worker_task)

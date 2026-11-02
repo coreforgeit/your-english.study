@@ -20,4 +20,7 @@ COPY enums ./enums
 COPY services ./services
 COPY task_queue ./task_queue
 
+RUN DB_NAME=build_check DB_USER=build_check DB_PASSWORD=build_check \
+    python -m unittest worker.tests.test_task_contracts
+
 CMD ["taskiq", "worker", "worker.broker:broker", "worker.tasks", "--workers", "1", "--max-async-tasks", "10", "--log-level", "INFO"]
