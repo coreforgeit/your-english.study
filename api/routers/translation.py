@@ -10,6 +10,7 @@ from ai.errors import (
     AudioTranscriptionError,
     TranslationAnswerCheckError,
     TranslationTextGenerationError,
+    WordTranslationError,
 )
 from api.dependencies import CurrentTelegramUser, get_current_telegram_user, get_session
 from api.parsers.translation_answer import (
@@ -21,6 +22,8 @@ from api.schemas.translation import (
     TranslationAnswerData,
     TranslationTextRead,
     TranslationTextRequest,
+    WordTranslationData,
+    WordTranslationRequest,
 )
 from api.services.session import SessionService, get_session_service
 from api.services.translation import TranslationLevelNotFoundError, TranslationService
@@ -30,12 +33,62 @@ from api.services.translation_answer import (
     TranslationTextNotFoundError,
     TranslationTranscriptInvalidError,
 )
+from api.services.word_translation import WordTranslationService, WordTranslationUnavailableError
 from task_queue.contracts import RecordTranslationErrorsTask, TranslationTextViewedTask
-from task_queue.tasks import record_translation_errors, record_translation_text_view
+from task_queue.tasks import (
+    record_translated_word,
+    record_translation_errors,
+    record_translation_text_view,
+)
 
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix='/telegram-app/translation', tags=['translation'])
+
+
+@router.post('/word', response_model=ApiResponse[WordTranslationData])
+async def translate_word(
+    payload: WordTranslationRequest,
+    current_user: CurrentTelegramUser = Depends(get_current_telegram_user),
+    session: AsyncSession = Depends(get_session),
+    sessions: SessionService = Depends(get_session_service),
+) -> ApiResponse[WordTranslationData]:
+    service = WordTranslationService(session, sessions.redis)
+    try:
+        result = await service.translate(payload, session_id=current_user.session_id)
+    except WordTranslationUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail='Word translation is unavailable',
+        ) from exc
+    except WordTranslationError as exc:
+        logger.warning(f'Не удалось перевести слово через ИИ')
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail='Word translation failed',
+        ) from exc
+    except SendTaskError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail='Translation service is unavailable',
+        ) from exc
+
+    await session.commit()
+    try:
+        for word_id in result.word_ids:
+            await record_translated_word.kiq(
+                user_id=current_user.id, word_id=word_id, session_id=current_user.session_id,
+            )
+    except SendTaskError as exc:
+        logger.error(f'Не удалось отправить добавление переведённых слов в словарь')
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail='Translated words could not be queued for saving',
+        ) from exc
+    await service.cache_translation(payload, current_user.session_id, result)
+    return ApiResponse[WordTranslationData](data=WordTranslationData(
+        word=payload.word, translations=result.translations,
+    ))
 
 
 @router.post('/answer', response_model=ApiResponse[TranslationAnswerData])

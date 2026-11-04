@@ -10,6 +10,10 @@ class TranslationAnswerCheckError(AIModuleError):
     """Raised when AI cannot produce a valid translation assessment."""
 
 
+class WordTranslationError(AIModuleError):
+    """Raised when AI cannot produce a valid dictionary translation."""
+
+
 class AudioTranscriptionError(AIModuleError):
     """Raised when audio transcription fails."""
 

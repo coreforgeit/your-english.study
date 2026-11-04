@@ -68,9 +68,22 @@ directions. Correct answers return an empty errors list. Errors are queued for a
 idempotent insertion into `translation_answer_errors`; repeated answers are separate attempts.
 The API returns 503 if required error persistence cannot be queued.
 
+`POST /api/telegram-app/translation/word` accepts `{"word": "battery", "language": "en"}`
+or a Russian word/short fragment with `"language": "ru"`. The response is
+`{"data": {"word": "battery", "translations": ["батарея", "аккумулятор"]}}`.
+English input is looked up in `words_en.word`; Russian input is looked up in
+`words_ru.word`, returning all linked English variants. Lookups ignore case and collapse
+input whitespace. Translations are deduplicated across parts of speech. If no record exists,
+the API translates with `gpt-6-luna` and saves English entries and their Russian translations.
+Forbidden and manual-review entries are not returned or added to the user's dictionary.
+The API commits new entries before dispatching the existing `record_learned_word` task for
+each English word, including on cache hits. Dictionary additions preserve existing progress.
+Persisted translations are cached in Redis per session, language, and normalized input for
+`SESSION_TTL_SECONDS` (currently one hour, refreshed on access). Cache outages fall back to DB.
+
 Before running, generate and apply an Alembic migration for `translation_texts`,
 `translation_text_views`, `translation_answer_errors`, and the added
-`translation_text_generation` and `translation_answer_check` values in the
+`translation_text_generation`, `translation_answer_check`, and `word_translation` values in the
 `text_model_usages.scenario` check constraint. No migration is included.
 Rebuild the worker to install `boto3`, and configure `S3_ENDPOINT_URL`, `S3_BUCKET`,
 `S3_REGION`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY` as shown in `.env.example`.

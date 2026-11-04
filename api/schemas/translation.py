@@ -1,4 +1,7 @@
-from pydantic import BaseModel, ConfigDict, Field
+import re
+from typing import Self
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from enums import AnswerLanguage
 from services.translation_answer import TranslationCorrection
@@ -33,3 +36,30 @@ class TranslationAnswerData(BaseModel):
     transcription: str
     corrected_text: str
     errors: list[TranslationCorrection]
+
+
+class WordTranslationRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+
+    word: str = Field(min_length=1, max_length=255)
+    language: AnswerLanguage
+
+    @field_validator('word')
+    @classmethod
+    def normalize_whitespace(cls, value: str) -> str:
+        return ' '.join(value.split())
+
+    @model_validator(mode='after')
+    def validate_source_language(self) -> Self:
+        has_russian = re.search('[а-яёА-ЯЁ]', self.word) is not None
+        if self.language == AnswerLanguage.RU:
+            if not has_russian:
+                raise ValueError('Russian source text is required')
+        elif has_russian or re.search('[a-zA-Z]', self.word) is None:
+            raise ValueError('English source text is required')
+        return self
+
+
+class WordTranslationData(BaseModel):
+    word: str
+    translations: list[str]

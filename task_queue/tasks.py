@@ -38,6 +38,11 @@ record_learned_word = AsyncKicker(
     broker,
     {},
 )
+record_translated_word = AsyncKicker(
+    WorkerTaskName.RECORD_LEARNED_WORD,
+    broker,
+    {'retry_on_error': True, 'max_retries': 3},
+)
 review_word = AsyncKicker(
     WorkerTaskName.REVIEW_WORD,
     broker,

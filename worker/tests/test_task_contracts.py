@@ -3,6 +3,7 @@ import unittest
 from task_queue.tasks import (
     check_new_words_milestone_notification as milestone_notification_message,
     record_learned_word as record_learned_word_message,
+    record_translated_word as record_translated_word_message,
     record_translation_text_view as record_translation_text_view_message,
     record_translation_errors as record_translation_errors_message,
     record_word_repetition as record_word_repetition_message,
@@ -35,6 +36,7 @@ class WorkerTaskContractTest(unittest.TestCase):
             (reminder_message, send_daily_word_learning_reminder),
             (record_word_repetition_message, record_word_repetition),
             (record_learned_word_message, record_learned_word),
+            (record_translated_word_message, record_learned_word),
             (record_translation_text_view_message, record_translation_text_view),
             (record_translation_errors_message, record_translation_errors),
             (review_word_message, review_word),
