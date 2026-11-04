@@ -18,6 +18,21 @@ class TranslationLevelNotFoundError(Exception):
     pass
 
 
+async def get_translation_language_level(
+    session: AsyncSession,
+    *,
+    user_id: int,
+    language_level_grade: int | None,
+) -> LanguageLevel:
+    if language_level_grade is None:
+        language_level_grade = await UserSettingsService(session).get_effective_language_level(user_id)
+    grade = language_level_grade if language_level_grade is not None else 1
+    level = await session.scalar(sa.select(LanguageLevel).where(LanguageLevel.grade == grade))
+    if level is None:
+        raise TranslationLevelNotFoundError
+    return level
+
+
 class TranslationService:
     def __init__(self, session: AsyncSession, redis: Redis) -> None:
         self.session = session
@@ -30,16 +45,11 @@ class TranslationService:
         language_level_grade: int | None,
         language: AnswerLanguage,
     ) -> TranslationText:
-        if language_level_grade is None:
-            language_level_grade = await UserSettingsService(
-                self.session,
-            ).get_effective_language_level(user_id)
-        grade = language_level_grade if language_level_grade is not None else 1
-        level = await self.session.scalar(
-            sa.select(LanguageLevel).where(LanguageLevel.grade == grade),
+        level = await get_translation_language_level(
+            self.session,
+            user_id=user_id,
+            language_level_grade=language_level_grade,
         )
-        if level is None:
-            raise TranslationLevelNotFoundError
 
         viewed = sa.select(TranslationTextView.text_id).where(
             TranslationTextView.user_id == user_id,

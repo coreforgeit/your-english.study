@@ -4,6 +4,13 @@ from enums import WorkerTaskName
 from task_queue.broker import broker
 
 
+record_translation_errors = AsyncKicker(
+    WorkerTaskName.RECORD_TRANSLATION_ERRORS,
+    broker,
+    {'retry_on_error': True, 'max_retries': 3},
+)
+
+
 record_translation_text_view = AsyncKicker(
     WorkerTaskName.RECORD_TRANSLATION_TEXT_VIEW,
     broker,

@@ -3,12 +3,34 @@ import logging
 
 from db.session import async_session_factory
 from enums import WorkerTaskName
-from task_queue.contracts import TranslationTextViewedTask
+from task_queue.contracts import RecordTranslationErrorsTask, TranslationTextViewedTask
 from worker.broker import broker
+from worker.translation.error_service import TranslationErrorService
 from worker.translation.service import TranslationProcessingService
 
 
 logger = logging.getLogger(__name__)
+
+
+@broker.task(
+    task_name=WorkerTaskName.RECORD_TRANSLATION_ERRORS.value,
+    retry_on_error=True,
+    max_retries=3,
+)
+async def record_translation_errors(*, payload: dict[str, object]) -> None:
+    task = RecordTranslationErrorsTask.model_validate(payload)
+    async with async_session_factory() as session:
+        try:
+            async with session.begin():
+                await TranslationErrorService(session).record(task)
+        except Exception as exc:
+            # The transaction rolls back before the broker retries this payload.
+            logger.error(
+                f'Не удалось сохранить ошибки перевода: '
+                f'answer_id={task.answer_id} тип_ошибки={type(exc).__name__}',
+            )
+            raise
+    logger.info(f'Ошибки перевода сохранены: answer_id={task.answer_id} количество={len(task.errors)}')
 
 
 @broker.task(

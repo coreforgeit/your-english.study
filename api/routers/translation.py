@@ -1,22 +1,112 @@
 import logging
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 from taskiq.exceptions import SendTaskError
 
-from ai.errors import TranslationTextGenerationError
+from ai.errors import (
+    AudioTranscriptionError,
+    TranslationAnswerCheckError,
+    TranslationTextGenerationError,
+)
 from api.dependencies import CurrentTelegramUser, get_current_telegram_user, get_session
+from api.parsers.translation_answer import (
+    ParsedTranslationAnswerRequest,
+    parse_translation_answer_request,
+)
 from api.schemas.common import ApiResponse
-from api.schemas.translation import TranslationTextRead, TranslationTextRequest
+from api.schemas.translation import (
+    TranslationAnswerData,
+    TranslationTextRead,
+    TranslationTextRequest,
+)
 from api.services.session import SessionService, get_session_service
 from api.services.translation import TranslationLevelNotFoundError, TranslationService
-from task_queue.contracts import TranslationTextViewedTask
-from task_queue.tasks import record_translation_text_view
+from api.services.translation_answer import (
+    TranslationAnswerService,
+    TranslationTextMismatchError,
+    TranslationTextNotFoundError,
+    TranslationTranscriptInvalidError,
+)
+from task_queue.contracts import RecordTranslationErrorsTask, TranslationTextViewedTask
+from task_queue.tasks import record_translation_errors, record_translation_text_view
 
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix='/telegram-app/translation', tags=['translation'])
+
+
+@router.post('/answer', response_model=ApiResponse[TranslationAnswerData])
+async def answer_translation(
+    request: ParsedTranslationAnswerRequest = Depends(parse_translation_answer_request),
+    current_user: CurrentTelegramUser = Depends(get_current_telegram_user),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[TranslationAnswerData]:
+    try:
+        result = await TranslationAnswerService(session).process(
+            payload=request.payload,
+            audio_file=request.audio_file,
+            user_id=current_user.id,
+            language_level_grade=current_user.language_level,
+        )
+    except TranslationTextNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail='Translation text not found',
+        ) from exc
+    except TranslationTextMismatchError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail='Source text or language does not match the stored text',
+        ) from exc
+    except TranslationLevelNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail='Language level is unavailable',
+        ) from exc
+    except TranslationTranscriptInvalidError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail='Audio transcript is empty or too long',
+        ) from exc
+    except AudioTranscriptionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail='Audio transcription failed',
+        ) from exc
+    except TranslationAnswerCheckError as exc:
+        logger.warning(f'Не удалось проверить перевод: text_id={request.payload.text_id}')
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail='Translation check failed',
+        ) from exc
+    except SendTaskError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail='Translation service is unavailable',
+        ) from exc
+
+    if result.errors:
+        task = RecordTranslationErrorsTask(
+            answer_id=uuid4(),
+            user_id=current_user.id,
+            text_id=request.payload.text_id,
+            errors=result.errors,
+        )
+        try:
+            await record_translation_errors.kiq(payload=task.model_dump(mode='json'))
+        except SendTaskError as exc:
+            logger.error(
+                f'Не удалось отправить ошибки перевода в очередь: '
+                f'text_id={request.payload.text_id}',
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail='Translation errors could not be queued for saving',
+            ) from exc
+    return ApiResponse[TranslationAnswerData](data=result)
 
 
 @router.post('/text', response_model=ApiResponse[TranslationTextRead])

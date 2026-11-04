@@ -54,13 +54,28 @@ The worker adds hints to the user's dictionary without resetting existing progre
 reviews new words and synonyms, and reuses dictionary audio. Missing audio is generated
 with OpenAI and uploaded to S3/R2 under `words/en/{word_id}.mp3`.
 
+`POST /api/telegram-app/translation/answer` accepts multipart form fields `text_id`,
+`source_text`, `language` (the original text's `ru` or `en`), and `audio_file` (up to 25 MiB).
+The source text and language must match the stored text. The recording is transcribed
+in the opposite language with instructions to preserve the learner's mistakes.
+The current user's level is resolved in the same way as for text generation.
+The response is `{"data": {"transcription": "Now I comparing prices.",
+"corrected_text": "Now I am comparing prices.", "errors": [{"original": "I comparing",
+"corrected": "I am comparing", "comment": "В Present Continuous нужен вспомогательный глагол am.",
+"error_type": "present_continuous"}]}}`.
+Corrections use the shared `TranslationErrorType` enum and Russian explanations in both
+directions. Correct answers return an empty errors list. Errors are queued for atomic,
+idempotent insertion into `translation_answer_errors`; repeated answers are separate attempts.
+The API returns 503 if required error persistence cannot be queued.
+
 Before running, generate and apply an Alembic migration for `translation_texts`,
-`translation_text_views`, and the added `translation_text_generation` value in the
+`translation_text_views`, `translation_answer_errors`, and the added
+`translation_text_generation` and `translation_answer_check` values in the
 `text_model_usages.scenario` check constraint. No migration is included.
 Rebuild the worker to install `boto3`, and configure `S3_ENDPOINT_URL`, `S3_BUCKET`,
 `S3_REGION`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY` as shown in `.env.example`.
 `MEDIA_URL` must serve the bucket's object keys; the worker needs read and write access
-to the audio objects. No frontend screen or translation-answer checking is included yet.
+to the audio objects. No frontend screen is included yet.
 
 ## Production Docker Deploy
 

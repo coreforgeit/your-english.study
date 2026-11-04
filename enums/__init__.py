@@ -3,6 +3,7 @@ from enums.app import AppLaunchMode
 from enums.notifications import NotificationType
 from enums.reminders import ReminderKey
 from enums.redis import RedisChannel, RedisKey
+from enums.translation import TranslationErrorType
 from enums.user_settings import Timezone
 from enums.usage import AIRequestInitiator, AIRequestScenario
 from enums.vocabulary import (
@@ -33,6 +34,7 @@ __all__ = (
     'TextModel',
     'Timezone',
     'TranscriptionModel',
+    'TranslationErrorType',
     'WordCountry',
     'WordSource',
     'WordStatus',

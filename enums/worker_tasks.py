@@ -2,6 +2,7 @@ from enum import StrEnum
 
 
 class WorkerTaskName(StrEnum):
+    RECORD_TRANSLATION_ERRORS = 'worker.translation.tasks:record_translation_errors'
     RECORD_TRANSLATION_TEXT_VIEW = (
         'worker.translation.tasks:record_translation_text_view'
     )

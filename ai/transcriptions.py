@@ -32,6 +32,7 @@ class AudioTranscriptionService:
         content_type: str = 'audio/webm',
         language: str | None = None,
         trim_silence: bool = True,
+        prompt: str | None = None,
     ) -> AudioTranscriptionResult:
 
         if trim_silence:
@@ -58,7 +59,8 @@ class AudioTranscriptionService:
         if language is not None:
             transcription_params['language'] = language
 
-        prompt = get_transcription_prompt(language)
+        if prompt is None:
+            prompt = get_transcription_prompt(language)
         if prompt is not None:
             transcription_params['prompt'] = prompt
 
