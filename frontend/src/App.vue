@@ -211,10 +211,14 @@ onBeforeUnmount(() => notificationStream?.close());
           <span>Повтор</span>
         </RouterLink>
 
-        <button class="bottom-navigation-item" type="button" disabled aria-label="Перевод — скоро">
+        <RouterLink
+          class="bottom-navigation-item"
+          :class="{ active: route.name === 'translation' }"
+          :to="{ name: 'translation' }"
+        >
           <Languages :size="22" />
           <span>Перевод</span>
-        </button>
+        </RouterLink>
 
         <button class="bottom-navigation-item" type="button" disabled aria-label="Разговор — скоро">
           <MessageCircle :size="22" />

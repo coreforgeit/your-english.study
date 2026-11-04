@@ -5,6 +5,8 @@ export type RecordingLimits = {
   minDurationMs: number;
   silenceDurationMs: number;
   silenceThreshold: number;
+  // Для длинных ответов учитываем тишину даже до первого произнесённого слова.
+  stopOnInitialSilence?: boolean;
 };
 export type RecordedAudio = { blob: Blob; reason: RecordingStopReason };
 type ActiveRecording = {
@@ -130,7 +132,7 @@ export function useAudioRecorder(limits: RecordingLimits) {
       if (volume >= limits.silenceThreshold) {
         voiceDetected = true;
         silenceStartedAt = null;
-      } else if (voiceDetected) {
+      } else if (voiceDetected || limits.stopOnInitialSilence) {
         silenceStartedAt ??= now;
 
         if (

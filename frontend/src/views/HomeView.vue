@@ -15,10 +15,10 @@ import { BookOpen, Languages, MessageCircle, RotateCcw } from '@lucide/vue';
         <span>Повторять</span>
       </RouterLink>
 
-      <button class="home-menu-button home-menu-translate" type="button" disabled aria-label="Перевод — скоро">
+      <RouterLink class="home-menu-button home-menu-translate" :to="{ name: 'translation' }">
         <Languages :size="28" />
         <span>Перевод</span>
-      </button>
+      </RouterLink>
 
       <button class="home-menu-button home-menu-conversation" type="button" disabled aria-label="Разговор — скоро">
         <MessageCircle :size="28" />

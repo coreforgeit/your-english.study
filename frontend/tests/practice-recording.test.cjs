@@ -247,3 +247,37 @@ test('standalone manual stop reports its reason and keeps recordings separate', 
   assert.equal(await completed[0].blob.text(), 'voice');
   assert.equal(await completed[1].blob.text(), 'voice');
 });
+
+test('translation recording tolerates short pauses and stops after 20 seconds of silence', async (t) => {
+  const { APP_LIMITS } = load('src/shared/limits.ts');
+  const h = mountPractice(t, { standaloneLimits: APP_LIMITS.translation.recording });
+  const completed = [];
+  await h.state.startRecording((audio) => completed.push(audio));
+  h.frame(160);
+  await h.tick(500);
+  h.frame(128);
+  await h.tick(1_200);
+  h.frame(128);
+  assert.equal(h.state.isRecording.value, true);
+  await h.tick(18_799);
+  h.frame(128);
+  assert.equal(h.state.isRecording.value, true);
+  await h.tick(1);
+  h.frame(128);
+  await Promise.resolve();
+  assert.equal(completed.length, 1);
+  assert.equal(completed[0].reason, 'silence');
+});
+
+test('translation recorder also stops after 20 seconds without any speech', async (t) => {
+  const { APP_LIMITS } = load('src/shared/limits.ts');
+  const h = mountPractice(t, { standaloneLimits: APP_LIMITS.translation.recording });
+  const completed = [];
+  await h.state.startRecording((audio) => completed.push(audio));
+  h.frame(128);
+  await h.tick(20_000);
+  h.frame(128);
+  await Promise.resolve();
+  assert.equal(completed.length, 1);
+  assert.equal(completed[0].reason, 'silence');
+});
