@@ -1,6 +1,6 @@
 from urllib.parse import quote
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     api_url: str = 'https://api.your-english.study'
     media_url: str = 'https://media.your-english.study'
     s3_dev_url: str = 'https://pub-ede6acbb2362440ab69f18300a55c221.r2.dev'
+    s3_endpoint_url: str = ''
+    s3_bucket: str = ''
+    s3_region: str = 'auto'
+    s3_access_key_id: SecretStr = SecretStr('')
+    s3_secret_access_key: SecretStr = SecretStr('')
     log_level: str = 'INFO'
     vocabulary_repetition_intervals: list[int] = Field(
         default_factory=lambda: [0, 1, 3, 7, 14],

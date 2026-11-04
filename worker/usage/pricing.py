@@ -15,6 +15,11 @@ class TextModelPricing:
 
 
 TEXT_MODEL_PRICING: dict[TextModel, TextModelPricing] = {
+    TextModel.GPT_6_LUNA: TextModelPricing(
+        input_per_million=Decimal('0.1'),
+        cached_input_per_million=Decimal('0.01'),
+        output_per_million=Decimal('0.5'),
+    ),
     TextModel.GPT_5_6_SOL: TextModelPricing(
         input_per_million=Decimal('5'),
         cached_input_per_million=Decimal('0.5'),

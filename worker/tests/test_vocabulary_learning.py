@@ -140,7 +140,7 @@ class VocabularyLearningTaskTest(unittest.IsolatedAsyncioTestCase):
         )
         enqueue_review.assert_awaited_once_with(
             word_id=7,
-            model=TextModel.GPT_4O_MINI.value,
+            model=TextModel.GPT_6_LUNA.value,
             session_id='session',
         )
         session.commit.assert_awaited_once_with()

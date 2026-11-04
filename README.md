@@ -33,6 +33,35 @@ and sends the `test` task to RabbitMQ. Follow worker logs with:
 docker compose -f docker/docker-compose.yml logs -f worker
 ```
 
+## Translation trainer
+
+Text generation, answer checking, and vocabulary review use `gpt-6-luna` by default
+with `reasoning.effort: "none"`. Speech and transcription use separate audio models.
+
+`POST /api/telegram-app/translation/text` requires the Telegram session cookie and
+accepts `{"language": "ru"}` or `{"language": "en"}` (the source text language).
+It returns `{"data": {"id": 7, "text": "…",
+"level": "B1", "language": "ru", "hints": [{"word": "battery",
+"pronunciation": "/ˈbætəri/", "translation": "батарея"}]}}`.
+
+The level comes from the session, then user settings; A1 is used if neither is set.
+The prompt receives the source language and the opposite target language. Hint fields
+always contain an English word, English IPA, and a Russian translation, in either direction.
+Unseen texts are reused at the exact level and source language. Otherwise, the API
+generates and saves a new text. Redis claims prevent
+repeat delivery while the worker records the view (claims expire after seven days).
+The worker adds hints to the user's dictionary without resetting existing progress,
+reviews new words and synonyms, and reuses dictionary audio. Missing audio is generated
+with OpenAI and uploaded to S3/R2 under `words/en/{word_id}.mp3`.
+
+Before running, generate and apply an Alembic migration for `translation_texts`,
+`translation_text_views`, and the added `translation_text_generation` value in the
+`text_model_usages.scenario` check constraint. No migration is included.
+Rebuild the worker to install `boto3`, and configure `S3_ENDPOINT_URL`, `S3_BUCKET`,
+`S3_REGION`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY` as shown in `.env.example`.
+`MEDIA_URL` must serve the bucket's object keys; the worker needs read and write access
+to the audio objects. No frontend screen or translation-answer checking is included yet.
+
 ## Production Docker Deploy
 
 GitHub Actions builds API, bot, and frontend images and pushes them to GitHub Container Registry.

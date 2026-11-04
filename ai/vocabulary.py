@@ -57,7 +57,9 @@ async def _request_vocabulary_analysis(
     session_id: str | None,
 ) -> VocabularyResult:
     request_options: dict[str, Any] = {}
-    if model.supports_reasoning:
+    if model == TextModel.GPT_6_LUNA:
+        request_options['reasoning'] = {'effort': 'none'}
+    elif model.supports_reasoning:
         request_options['reasoning'] = {'effort': 'low'}
 
     response = await get_openai_client().responses.parse(

@@ -7,5 +7,6 @@ class AIRequestInitiator(StrEnum):
 
 
 class AIRequestScenario(StrEnum):
+    TRANSLATION_TEXT_GENERATION = 'translation_text_generation'
     WORD_REVIEW = 'word_review'
     WORD_ANSWER_CHECK = 'word_answer_check'

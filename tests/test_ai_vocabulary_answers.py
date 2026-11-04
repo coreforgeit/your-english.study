@@ -13,7 +13,7 @@ from enums import (
 
 
 class AIVocabularyAnswerTest(unittest.IsolatedAsyncioTestCase):
-    async def test_uses_gpt_4o_mini_structured_output(self):
+    async def test_uses_gpt_6_luna_structured_output_without_reasoning(self):
         parsed_result = VocabularyAnswerCheckResult(
             verdict=VocabularyAnswerVerdict.CORRECT,
             correct_answers=['задание', 'задача'],
@@ -45,7 +45,8 @@ class AIVocabularyAnswerTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, parsed_result)
         request = client.responses.parse.await_args.kwargs
-        self.assertEqual(request['model'], TextModel.GPT_4O_MINI.value)
+        self.assertEqual(request['model'], TextModel.GPT_6_LUNA.value)
+        self.assertEqual(request['reasoning'], {'effort': 'none'})
         self.assertIs(request['text_format'], VocabularyAnswerCheckResult)
         input_data = json.loads(request['input'][1]['content'])
         self.assertEqual(
@@ -59,7 +60,7 @@ class AIVocabularyAnswerTest(unittest.IsolatedAsyncioTestCase):
             },
         )
         save_usage.assert_awaited_once_with(
-            model=TextModel.GPT_4O_MINI.value,
+            model=TextModel.GPT_6_LUNA.value,
             initiator=AIRequestInitiator.USER.value,
             scenario=AIRequestScenario.WORD_ANSWER_CHECK.value,
             input_tokens=20,

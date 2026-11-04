@@ -83,5 +83,4 @@ class WordReviewResponse(BaseModel):
 
 
 class WordReviewRequest(BaseModel):
-    model: TextModel = TextModel.GPT_4O_MINI
-    # model: TextModel = TextModel.GPT_5_6_LUNA
+    model: TextModel = TextModel.GPT_6_LUNA

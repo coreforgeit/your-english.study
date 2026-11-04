@@ -68,7 +68,7 @@ async def record_learned_word(
             if result.needs_review:
                 await review_word.kiq(
                     word_id=word_id,
-                    model=TextModel.GPT_4O_MINI.value,
+                    model=TextModel.GPT_6_LUNA.value,
                     session_id=session_id,
                 )
 

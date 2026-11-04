@@ -2,6 +2,10 @@ class AIModuleError(Exception):
     """Base exception for AI module failures."""
 
 
+class TranslationTextGenerationError(AIModuleError):
+    """Raised when AI cannot produce a valid translation exercise."""
+
+
 class AudioTranscriptionError(AIModuleError):
     """Raised when audio transcription fails."""
 

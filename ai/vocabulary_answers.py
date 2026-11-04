@@ -17,7 +17,7 @@ async def check_vocabulary_answer(
     source_language: str,
     target_language: str,
     part_of_speech: str | None,
-    model: TextModel = TextModel.GPT_4O_MINI,
+    model: TextModel = TextModel.GPT_6_LUNA,
 ) -> VocabularyAnswerCheckResult:
     input_data = {
         'source_text': source_text,
@@ -26,6 +26,9 @@ async def check_vocabulary_answer(
         'part_of_speech': part_of_speech,
         'learner_answer': answer,
     }
+    request_options = (
+        {'reasoning': {'effort': 'none'}} if model == TextModel.GPT_6_LUNA else {}
+    )
 
     try:
         response = await get_openai_client().responses.parse(
@@ -43,6 +46,7 @@ async def check_vocabulary_answer(
             text_format=VocabularyAnswerCheckResult,
             max_output_tokens=200,
             store=False,
+            **request_options,
         )
     except OpenAIError as exc:
         raise VocabularyAnswerCheckError(

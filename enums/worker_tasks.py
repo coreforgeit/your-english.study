@@ -2,6 +2,9 @@ from enum import StrEnum
 
 
 class WorkerTaskName(StrEnum):
+    RECORD_TRANSLATION_TEXT_VIEW = (
+        'worker.translation.tasks:record_translation_text_view'
+    )
     CHECK_NEW_WORDS_MILESTONE_NOTIFICATION = (
         'worker.notifications.tasks:check_new_words_milestone_notification'
     )
