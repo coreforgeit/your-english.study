@@ -39,7 +39,7 @@ class AITranslationTextTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(language=source):
                 self.response.output_parsed = make_content(source)
                 with patch('ai.translation_text.get_openai_client', return_value=self.client):
-                    result = await generate_translation_text(level='B1', language=source)
+                    result = await generate_translation_text(level='B1', language=source, topic='Travel')
                 request = self.client.responses.parse.await_args.kwargs
                 self.assertIs(request['text_format'], TranslationTextContent)
                 self.assertEqual(request['model'], TextModel.GPT_6_LUNA.value)
@@ -47,6 +47,7 @@ class AITranslationTextTest(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(request['store'])
                 self.assertEqual(json.loads(request['input'][1]['content']), {
                     'level': 'B1', 'source_language': source.value, 'target_language': target,
+                    'topic': 'Travel',
                 })
                 self.assertEqual(result.text, make_content(source).text)
                 self.assertEqual(result.hints, make_content().hints)
@@ -61,7 +62,7 @@ class AITranslationTextTest(unittest.IsolatedAsyncioTestCase):
             patch('ai.translation_text.get_openai_client', return_value=self.client),
             patch('ai.translation_text.save_text_model_usage.kiq', new_callable=AsyncMock) as usage,
         ):
-            await generate_translation_text(level='A1', language=AnswerLanguage.RU)
+            await generate_translation_text(level='A1', language=AnswerLanguage.RU, topic='Work')
         self.assertEqual(
             usage.await_args.kwargs['scenario'],
             AIRequestScenario.TRANSLATION_TEXT_GENERATION.value,
@@ -76,7 +77,7 @@ class AITranslationTextTest(unittest.IsolatedAsyncioTestCase):
                     patch('ai.translation_text.get_openai_client', return_value=self.client),
                     self.assertRaises(TranslationTextGenerationError),
                 ):
-                    await generate_translation_text(level='A1', language=AnswerLanguage.RU)
+                    await generate_translation_text(level='A1', language=AnswerLanguage.RU, topic='Work')
 
     def test_rejects_invalid_generated_content(self) -> None:
         content = make_content().model_dump()

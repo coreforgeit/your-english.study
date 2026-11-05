@@ -43,11 +43,13 @@ async def record_translation_text_view(
     user_id: int,
     text_id: int,
     session_id: str,
+    shown_at: str | None = None,
 ) -> None:
     payload = TranslationTextViewedTask(
         user_id=user_id,
         text_id=text_id,
         session_id=session_id,
+        shown_at=shown_at,
     )
     async with async_session_factory() as session:
         service = TranslationProcessingService(session)

@@ -28,7 +28,8 @@ Write one original, coherent text strictly in the supplied source_language (ru o
 for translation into the supplied target_language (en or ru). The level is the learner's English
 CEFR level. For a Russian source, match the vocabulary and grammar needed for its English
 translation to that level. For an English source, match the source vocabulary and grammar
-to that level. Use neutral everyday situations and vary topics.
+to that level. The text must be about the supplied topic. Keep the entire text focused on
+that topic, using a neutral everyday situation, and vary the details between exercises.
 For A1 use 3-4 simple sentences (25-45 words); for A2 use 4-5 sentences (40-65 words);
 for B1 use 5-6 sentences (60-90 words); for B2 use 6-7 sentences (80-120 words);
 for C1 and C2 use 7-9 sentences (100-160 words) with appropriately richer grammar and vocabulary.

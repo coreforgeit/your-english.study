@@ -47,12 +47,26 @@ It returns `{"data": {"id": 7, "text": "…",
 The level comes from the session, then user settings; A1 is used if neither is set.
 The prompt receives the source language and the opposite target language. Hint fields
 always contain an English word, English IPA, and a Russian translation, in either direction.
-Unseen texts are reused at the exact level and source language. Otherwise, the API
+The API randomly selects an active topic excluding the user's three most recently
+shown distinct topics, across sessions and languages. It reuses unseen texts at the
+exact level, source language, and selected topic. Otherwise, the API
 generates and saves a new text. Redis claims prevent
 repeat delivery while the worker records the view (claims expire after seven days).
 The worker adds hints to the user's dictionary without resetting existing progress,
 reviews new words and synonyms, and reuses dictionary audio. Missing audio is generated
 with OpenAI and uploaded to S3/R2 under `words/en/{word_id}.mp3`.
+
+`translation_topics` stores the English prompt topic in `name` and an `is_active`
+flag (true by default). An empty catalog is initialized with ten everyday topics:
+work, travel, meeting friends, shopping, cooking/eating out, health/sports,
+home/family, hobbies, education, and urban/public transport. Existing catalogs and
+disabled topics are preserved. New texts reference their topic via `topic_id`;
+legacy texts retain NULL and are not selected for new topic-based exercises.
+Recent deliveries are remembered immediately in Redis while view persistence runs
+in the worker. Database history uses the actual show time, not the worker delivery
+time. Requests for the same user are serialized, and failed deliveries release their
+topic reservation. If no active topic remains outside recent history, the endpoint
+returns 503 rather than repeating an excluded topic.
 
 `POST /api/telegram-app/translation/answer` accepts multipart form fields `text_id`,
 `source_text`, `language` (the original text's `ru` or `en`), and `audio_file` (up to 25 MiB).

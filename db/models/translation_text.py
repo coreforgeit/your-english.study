@@ -17,6 +17,15 @@ class TranslationText(Base):
     level_id: Mapped[int] = mapped_column(
         sa.ForeignKey('language_levels.id', ondelete='RESTRICT'),
     )
+    # Existing texts have no known topic; every newly generated text gets one.
+    topic_id: Mapped[int | None] = mapped_column(
+        sa.ForeignKey(
+            'translation_topics.id',
+            name='fk_translation_texts_topic_id',
+            ondelete='RESTRICT',
+        ),
+        index=True,
+    )
     language: Mapped[AnswerLanguage] = mapped_column(
         sa.Enum(
             AnswerLanguage,
@@ -29,6 +38,7 @@ class TranslationText(Base):
     )
 
     language_level: Mapped['LanguageLevel'] = relationship()
+    topic: Mapped['TranslationTopic | None'] = relationship()
 
     @property
     def level(self) -> str:

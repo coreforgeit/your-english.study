@@ -15,6 +15,7 @@ async def generate_translation_text(
     *,
     level: str,
     language: AnswerLanguage,
+    topic: str,
 ) -> TranslationTextContent:
     model = TextModel.GPT_6_LUNA
     target_language = (
@@ -31,6 +32,7 @@ async def generate_translation_text(
                     'role': 'user',
                     'content': json.dumps({
                         'level': level,
+                        'topic': topic,
                         'source_language': language.value,
                         'target_language': target_language.value,
                     }),

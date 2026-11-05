@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -8,6 +9,7 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import SQLAlchemyError
 from taskiq.exceptions import SendTaskError
 
 from ai.errors import TranslationTextGenerationError
@@ -15,8 +17,8 @@ from api.dependencies import CurrentTelegramUser, get_current_telegram_user, get
 from api.routers.translation import get_translation_text, router
 from api.schemas.translation import TranslationTextRequest
 from api.services.session import get_session_service
-from api.services.translation import TranslationLevelNotFoundError, TranslationService
-from db.models import LanguageLevel, TranslationText, TranslationTextView
+from api.services.translation import TranslationLevelNotFoundError, TranslationService, TranslationTopicUnavailableError
+from db.models import LanguageLevel, TranslationText, TranslationTextView, TranslationTopic
 from enums import AnswerLanguage
 from tests.test_ai_translation_text import make_content
 
@@ -29,6 +31,7 @@ def make_text(
         id=text_id, text=make_content(language).text,
         hints=make_content().model_dump()['hints'],
         language=language, level_id=3,
+        topic_id=2,
         language_level=LanguageLevel(id=3, name='B1', grade=3),
     )
 
@@ -41,6 +44,13 @@ class TranslationServiceTest(unittest.IsolatedAsyncioTestCase):
         self.redis = AsyncMock()
         self.redis.set.return_value = True
         self.service = TranslationService(self.session, self.redis)
+        self.topic = TranslationTopic(id=2, name='Travel', is_active=True)
+        self.service._select_topic = AsyncMock(return_value=self.topic)
+        async def assign_text_id():
+            text = self.session.add.call_args.args[0]
+            text.id = 9
+            text.topic_id = text.topic.id
+        self.session.flush.side_effect = assign_text_id
         self.level = LanguageLevel(id=3, name='B1', grade=3)
 
     async def get_text(
@@ -73,6 +83,7 @@ class TranslationServiceTest(unittest.IsolatedAsyncioTestCase):
         sql = str(statement.compile(compile_kwargs={'literal_binds': True}))
         self.assertIn('translation_texts.level_id = 3', sql)
         self.assertIn("translation_texts.language = 'ru'", sql)
+        self.assertIn('translation_texts.topic_id = 2', sql)
         self.assertIn('translation_text_views.user_id = 42', sql)
         self.assertIn('NOT IN', sql)
         self.redis.set.assert_awaited_once_with(
@@ -96,10 +107,11 @@ class TranslationServiceTest(unittest.IsolatedAsyncioTestCase):
             new_callable=AsyncMock, return_value=make_content(),
         ) as ai:
             text = await self.get_text()
-        ai.assert_awaited_once_with(level='B1', language=AnswerLanguage.RU)
+        ai.assert_awaited_once_with(level='B1', language=AnswerLanguage.RU, topic='Travel')
         self.assertEqual(text.text, make_content().text)
         self.assertEqual(text.hints, make_content().model_dump()['hints'])
         self.assertIs(text.language_level, self.level)
+        self.assertEqual(text.topic_id, 2)
         self.session.add.assert_called_once_with(text)
         self.session.flush.assert_awaited_once_with()
 
@@ -110,7 +122,7 @@ class TranslationServiceTest(unittest.IsolatedAsyncioTestCase):
             new_callable=AsyncMock, return_value=make_content(AnswerLanguage.EN),
         ) as ai:
             text = await self.get_text(language=AnswerLanguage.EN)
-        ai.assert_awaited_once_with(level='B1', language=AnswerLanguage.EN)
+        ai.assert_awaited_once_with(level='B1', language=AnswerLanguage.EN, topic='Travel')
         self.assertEqual(text.text, make_content(AnswerLanguage.EN).text)
         self.assertEqual(text.language, AnswerLanguage.EN)
         self.assertEqual(text.hints, make_content().model_dump()['hints'])
@@ -180,7 +192,11 @@ class TranslationRouterTest(unittest.IsolatedAsyncioTestCase):
         self.service.get_text_for_user.assert_awaited_once_with(
             user_id=42, language_level_grade=3, language=AnswerLanguage.RU,
         )
-        enqueue.assert_awaited_once_with(user_id=42, text_id=7, session_id='session')
+        queued = enqueue.await_args.kwargs
+        self.assertEqual({key: value for key, value in queued.items() if key != 'shown_at'}, {
+            'user_id': 42, 'text_id': 7, 'session_id': 'session',
+        })
+        self.assertIsNotNone(datetime.fromisoformat(queued['shown_at']).tzinfo)
 
     async def test_failed_dispatch_releases_text_and_returns_503(self) -> None:
         with (
@@ -191,13 +207,25 @@ class TranslationRouterTest(unittest.IsolatedAsyncioTestCase):
         ):
             await self.request()
         self.assertEqual(error.exception.status_code, 503)
-        self.service.release_text.assert_awaited_once_with(42, 7)
+        self.service.release_text.assert_awaited_once_with(42, 7, 2)
+
+    async def test_failed_commit_releases_topic_history_and_text_claim(self) -> None:
+        self.session.commit.side_effect = SQLAlchemyError('commit failed')
+        with (
+            patch('api.routers.translation.TranslationService', return_value=self.service),
+            patch('api.routers.translation.record_translation_text_view.kiq', new_callable=AsyncMock) as enqueue,
+            self.assertRaises(SQLAlchemyError),
+        ):
+            await self.request()
+        self.service.release_text.assert_awaited_once_with(42, 7, 2)
+        enqueue.assert_not_awaited()
 
     async def test_maps_ai_redis_and_level_errors(self) -> None:
         for exception, expected in (
             (TranslationTextGenerationError(), 502),
             (RedisError(), 503),
             (TranslationLevelNotFoundError(), 409),
+            (TranslationTopicUnavailableError(), 503),
         ):
             with self.subTest(exception=type(exception)):
                 self.service.get_text_for_user.side_effect = exception

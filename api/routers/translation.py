@@ -1,8 +1,10 @@
 import logging
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from redis.exceptions import RedisError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from taskiq.exceptions import SendTaskError
 
@@ -26,7 +28,11 @@ from api.schemas.translation import (
     WordTranslationRequest,
 )
 from api.services.session import SessionService, get_session_service
-from api.services.translation import TranslationLevelNotFoundError, TranslationService
+from api.services.translation import (
+    TranslationLevelNotFoundError,
+    TranslationService,
+    TranslationTopicUnavailableError,
+)
 from api.services.translation_answer import (
     TranslationAnswerService,
     TranslationTextMismatchError,
@@ -187,6 +193,11 @@ async def get_translation_text(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail='Translation text generation failed',
         ) from exc
+    except TranslationTopicUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail='No active translation topic is available outside the recent history',
+        ) from exc
     except (RedisError, SendTaskError) as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -194,19 +205,28 @@ async def get_translation_text(
         ) from exc
 
     data = TranslationTextRead.model_validate(text)
+    topic_id = text.topic_id
     # The worker must see generated texts before consuming the message.
-    await session.commit()
+    try:
+        await session.commit()
+    except SQLAlchemyError:
+        try:
+            await service.release_text(current_user.id, data.id, topic_id)
+        except RedisError:
+            logger.error(f'Не удалось снять резервирование текста: text_id={data.id}')
+        raise
     task = TranslationTextViewedTask(
         user_id=current_user.id,
         text_id=text.id,
         session_id=current_user.session_id,
+        shown_at=datetime.now(UTC),
     )
     try:
-        await record_translation_text_view.kiq(**task.model_dump())
+        await record_translation_text_view.kiq(**task.model_dump(mode='json'))
     except SendTaskError as exc:
         logger.error(f'Не удалось отправить обработку текста в очередь: text_id={text.id}')
         try:
-            await service.release_text(current_user.id, text.id)
+            await service.release_text(current_user.id, text.id, text.topic_id)
         except RedisError:
             logger.error(f'Не удалось снять резервирование текста: text_id={text.id}')
         raise HTTPException(

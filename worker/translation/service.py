@@ -23,9 +23,12 @@ class TranslationProcessingService:
         if text is None:
             raise LookupError('Translation text not found')
         content = TranslationTextContent(text=text.text, hints=text.hints)
+        values: dict[str, object] = {'user_id': payload.user_id, 'text_id': payload.text_id}
+        if payload.shown_at is not None:
+            values['created_at'] = payload.shown_at
         await self.session.execute(
             psql.insert(TranslationTextView)
-            .values(user_id=payload.user_id, text_id=payload.text_id)
+            .values(**values)
             .on_conflict_do_nothing(
                 index_elements=[
                     TranslationTextView.user_id,

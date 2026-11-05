@@ -1,4 +1,5 @@
 import unittest
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -44,6 +45,18 @@ class TranslationProcessingTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(LookupError):
             await self.service.record_view(self.payload)
         self.session.execute.assert_not_awaited()
+
+    async def test_history_uses_show_time_instead_of_worker_delivery_time(self) -> None:
+        self.session.get.return_value = SimpleNamespace(
+            text='Нужна новая батарея.', hints=[make_hint().model_dump()],
+        )
+        shown_at = datetime(2026, 11, 5, 10, 0, tzinfo=UTC)
+        payload = TranslationTextViewedTask(
+            user_id=42, text_id=7, session_id='session', shown_at=shown_at.isoformat(),
+        )
+        await self.service.record_view(payload)
+        params = self.session.execute.await_args.args[0].compile().params
+        self.assertEqual(params['created_at'], shown_at)
 
     async def test_creates_unknown_word_then_adds_it_to_dictionary(self) -> None:
         self.session.scalar.return_value = None

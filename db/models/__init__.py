@@ -5,6 +5,7 @@ from db.models.text_model_usage import TextModelUsage
 from db.models.translation_answer_error import TranslationAnswerError
 from db.models.translation_text import TranslationText
 from db.models.translation_text_view import TranslationTextView
+from db.models.translation_topic import TranslationTopic
 from db.models.user import User
 from db.models.user_session import UserSession
 from db.models.user_settings import UserSettings
@@ -28,4 +29,5 @@ __all__ = (
     'TranslationText',
     'TranslationTextView',
     'TranslationAnswerError',
+    'TranslationTopic',
 )
