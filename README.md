@@ -52,9 +52,11 @@ shown distinct topics, across sessions and languages. It reuses unseen texts at 
 exact level, source language, and selected topic. Otherwise, the API
 generates and saves a new text. Redis claims prevent
 repeat delivery while the worker records the view (claims expire after seven days).
-The worker adds hints to the user's dictionary without resetting existing progress,
-reviews new words and synonyms, and reuses dictionary audio. Missing audio is generated
-with OpenAI and uploaded to S3/R2 under `words/en/{word_id}.mp3`.
+The worker reviews hint words first, obtains verified IPA and synonyms, and generates
+MP3 audio with OpenAI (`gpt-4o-mini-tts`, voice `alloy`). Audio is uploaded to S3/R2
+under `words/en/{word_id}.mp3`; existing OpenAI uploads are reused. Only then is the
+word added to the user's dictionary, without resetting existing progress. Review or
+upload failures are retried without adding an incomplete word to the dictionary.
 
 `translation_topics` stores the English prompt topic in `name` and an `is_active`
 flag (true by default). An empty catalog is initialized with ten everyday topics:

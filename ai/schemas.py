@@ -22,6 +22,7 @@ class VocabularySynonym(BaseModel):
 class VocabularyReviewResult(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
+    pronunciation: str = Field(min_length=3, max_length=255, pattern=r'^/[^/]+/$')
     translations: list[str]
     synonyms: list[VocabularySynonym]
     is_appropriate: bool

@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import WordEn
-from enums import WordStatus
+from enums import SpeechModel, SpeechVoice, WordStatus
 from services.translation_text import TranslationHint
 from task_queue.contracts import TranslationTextViewedTask
 from worker.translation.audio import _audio_exists, ensure_hint_audio
@@ -58,7 +58,7 @@ class TranslationProcessingTest(unittest.IsolatedAsyncioTestCase):
         params = self.session.execute.await_args.args[0].compile().params
         self.assertEqual(params['created_at'], shown_at)
 
-    async def test_creates_unknown_word_then_adds_it_to_dictionary(self) -> None:
+    async def test_creates_unknown_word_for_review_without_learning_it(self) -> None:
         self.session.scalar.return_value = None
         self.session.get.return_value = SimpleNamespace(level_id=3)
 
@@ -78,19 +78,19 @@ class TranslationProcessingTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(word.is_reviewed)
         self.assertEqual(word.level_id, 3)
         self.assertEqual(word.translations[0].word, 'батарея')
-        learn.assert_awaited_once_with(user_id=42, word_id=9, session_id='session')
+        learn.assert_not_awaited()
         lock = self.session.execute.await_args_list[0].args[0]
         self.assertIn('pg_advisory_xact_lock', str(lock))
 
-    async def test_existing_word_reuses_dictionary_learning_without_resetting_progress(self) -> None:
-        word = WordEn(id=9, word='battery', is_reviewed=True, status=WordStatus.ALLOWED)
+    async def test_existing_word_is_not_learned_until_completion(self) -> None:
+        word = WordEn(id=9, word='battery', pronunciation='/ˈbætəri/', is_reviewed=True, status=WordStatus.ALLOWED)
         self.session.scalar.return_value = word
         with patch(
             'worker.translation.service.VocabularyLearningService.record_learned_word',
             new_callable=AsyncMock,
         ) as learn:
             await self.service.add_hint(hint=make_hint(), payload=self.payload)
-        learn.assert_awaited_once_with(user_id=42, word_id=9, session_id='session')
+        learn.assert_not_awaited()
         self.session.add.assert_not_called()
         self.assertTrue(word.is_reviewed)
 
@@ -114,19 +114,24 @@ class TranslationProcessingTest(unittest.IsolatedAsyncioTestCase):
                   new_callable=AsyncMock, return_value=reviewed) as review,
         ):
             await self.service.review_hint(9, 'session')
-        review.assert_awaited_once_with(9)
+        review.assert_awaited_once_with(9, use_dictionary_audio=False)
 
     async def test_reviewed_word_does_not_call_gpt_again(self) -> None:
-        word = WordEn(id=9, word='battery', status=WordStatus.ALLOWED, is_reviewed=True)
+        word = WordEn(
+            id=9, word='battery', pronunciation='/ˈbætəri/',
+            status=WordStatus.ALLOWED, is_reviewed=True,
+        )
         self.session.scalar.return_value = word
         with (
             patch('worker.translation.service.VocabularyReviewService.review', new_callable=AsyncMock) as review,
             patch('worker.translation.service.ensure_hint_audio', new_callable=AsyncMock) as audio,
+            patch('worker.translation.service.VocabularyLearningService.record_learned_word', new_callable=AsyncMock) as learn,
         ):
             await self.service.review_hint(9, 'session')
-            await self.service.save_hint_audio(9)
+            await self.service.complete_hint(9, self.payload)
         review.assert_not_awaited()
         audio.assert_awaited_once_with(word)
+        learn.assert_awaited_once_with(user_id=42, word_id=9, session_id='session')
 
     async def test_forbidden_review_result_does_not_generate_audio(self) -> None:
         reviewed = WordEn(id=9, status=WordStatus.FORBIDDEN)
@@ -134,8 +139,47 @@ class TranslationProcessingTest(unittest.IsolatedAsyncioTestCase):
         with (
             patch('worker.translation.service.ensure_hint_audio', new_callable=AsyncMock) as audio,
         ):
-            await self.service.save_hint_audio(9)
+            await self.service.complete_hint(9, self.payload)
         audio.assert_not_awaited()
+
+    async def test_incomplete_word_is_never_added_to_dictionary(self) -> None:
+        for reviewed, pronunciation, status in (
+            (False, '/ˈbætəri/', WordStatus.CHECKING),
+            (True, None, WordStatus.ALLOWED),
+        ):
+            with self.subTest(reviewed=reviewed, pronunciation=pronunciation):
+                self.session.scalar.return_value = WordEn(
+                    id=9, is_reviewed=reviewed, pronunciation=pronunciation, status=status,
+                )
+                with (
+                    patch('worker.translation.service.ensure_hint_audio', new_callable=AsyncMock) as audio,
+                    patch('worker.translation.service.VocabularyLearningService.record_learned_word', new_callable=AsyncMock) as learn,
+                    self.assertRaisesRegex(ValueError, 'review is incomplete'),
+                ):
+                    await self.service.complete_hint(9, self.payload)
+                audio.assert_not_awaited()
+                learn.assert_not_awaited()
+
+    async def test_audio_failure_does_not_add_word_to_dictionary(self) -> None:
+        self.session.scalar.return_value = WordEn(
+            id=9, is_reviewed=True, pronunciation='/ˈbætəri/', status=WordStatus.ALLOWED,
+        )
+        with (
+            patch('worker.translation.service.ensure_hint_audio', new_callable=AsyncMock,
+                  side_effect=RuntimeError('storage failed')),
+            patch('worker.translation.service.VocabularyLearningService.record_learned_word', new_callable=AsyncMock) as learn,
+            self.assertRaises(RuntimeError),
+        ):
+            await self.service.complete_hint(9, self.payload)
+        learn.assert_not_awaited()
+
+    async def test_reviewed_word_missing_ipa_is_reviewed_again(self) -> None:
+        self.session.scalar.return_value = WordEn(
+            id=9, word='battery', is_reviewed=True, status=WordStatus.ALLOWED,
+        )
+        with patch('worker.translation.service.VocabularyReviewService.review', new_callable=AsyncMock) as review:
+            await self.service.review_hint(9, 'session')
+        review.assert_awaited_once_with(9, use_dictionary_audio=False)
 
 
 class TranslationTaskTest(unittest.IsolatedAsyncioTestCase):
@@ -162,7 +206,7 @@ class TranslationTaskTest(unittest.IsolatedAsyncioTestCase):
                 service.record_view = AsyncMock(return_value=SimpleNamespace(hints=[make_hint()]))
                 service.add_hint = AsyncMock(return_value=9)
                 service.review_hint = AsyncMock(side_effect=RuntimeError('review failed') if should_fail else None)
-                service.save_hint_audio = AsyncMock()
+                service.complete_hint = AsyncMock()
                 with (
                     patch('worker.translation.tasks.async_session_factory', return_value=context),
                     patch('worker.translation.tasks.TranslationProcessingService', return_value=service),
@@ -172,6 +216,12 @@ class TranslationTaskTest(unittest.IsolatedAsyncioTestCase):
                             await record_translation_text_view.original_func(user_id=42, text_id=7, session_id='session')
                     else:
                         await record_translation_text_view.original_func(user_id=42, text_id=7, session_id='session')
+                if should_fail:
+                    service.complete_hint.assert_not_awaited()
+                else:
+                    service.complete_hint.assert_awaited_once()
+                    self.assertEqual(service.method_calls[-2][0], 'review_hint')
+                    self.assertEqual(service.method_calls[-1][0], 'complete_hint')
                 stages = 3 if should_fail else 4
                 self.assertEqual(session.begin.call_count, stages)
                 self.assertEqual(transaction.__aexit__.await_count, stages)
@@ -180,11 +230,26 @@ class TranslationTaskTest(unittest.IsolatedAsyncioTestCase):
 
 
 class TranslationAudioTest(unittest.IsolatedAsyncioTestCase):
-    async def test_reuses_dictionary_audio(self) -> None:
-        word = WordEn(id=9, audio_url='https://dictionary.test/battery.mp3')
+    async def test_reuses_generated_openai_audio(self) -> None:
+        word = WordEn(id=9, audio_url='words/en/9.mp3')
         with patch('worker.translation.audio._audio_exists') as exists:
             await ensure_hint_audio(word)
         exists.assert_not_called()
+
+    async def test_replaces_external_dictionary_audio_with_openai(self) -> None:
+        word = WordEn(id=9, word='battery', audio_url='https://dictionary.test/battery.mp3')
+        with (
+            patch('worker.translation.audio._audio_exists', return_value=False),
+            patch('worker.translation.audio._upload_audio') as upload,
+            patch('worker.translation.audio.TextToSpeechService.synthesize',
+                  new_callable=AsyncMock, return_value=b'mp3') as speech,
+        ):
+            await ensure_hint_audio(word)
+        speech.assert_awaited_once_with(
+            'battery', model=SpeechModel.GPT_4O_MINI_TTS, voice=SpeechVoice.ALLOY,
+        )
+        upload.assert_called_once_with('words/en/9.mp3', b'mp3')
+        self.assertEqual(word.audio_url, 'words/en/9.mp3')
 
     async def test_generates_and_uploads_missing_audio(self) -> None:
         word = WordEn(id=9, word='battery')
@@ -195,7 +260,9 @@ class TranslationAudioTest(unittest.IsolatedAsyncioTestCase):
                   new_callable=AsyncMock, return_value=b'mp3') as speech,
         ):
             await ensure_hint_audio(word)
-        self.assertEqual(speech.await_args.args, ('battery',))
+        speech.assert_awaited_once_with(
+            'battery', model=SpeechModel.GPT_4O_MINI_TTS, voice=SpeechVoice.ALLOY,
+        )
         upload.assert_called_once_with('words/en/9.mp3', b'mp3')
         self.assertEqual(word.audio_url, 'words/en/9.mp3')
 

@@ -36,7 +36,7 @@ class VocabularyReviewService:
         self.session_id = session_id
         self._processed_words: set[tuple[str, str | None]] = set()
 
-    async def review(self, word_id: int) -> WordEn:
+    async def review(self, word_id: int, *, use_dictionary_audio: bool = True) -> WordEn:
         word: WordEn = await self.session.scalar(
             select(WordEn)
             .where(WordEn.id == word_id)
@@ -46,9 +46,10 @@ class VocabularyReviewService:
         if word is None:
             raise LookupError(f'Слово {word_id} не найдено')
 
-        logger.info('Запущена проверка слова: word_id=%s word=%s', word_id, word.word)
+        logger.info(f'Запущена проверка слова: word_id={word_id}')
 
-        await self._fill_dictionary_data(word)
+        if use_dictionary_audio:
+            await self._fill_dictionary_data(word)
         review = await review_vocabulary_word(
             word=word.word,
             part_of_speech=word.part_of_speech,
@@ -57,6 +58,7 @@ class VocabularyReviewService:
         )
 
         self._add_translations(word, review.translations)
+        word.pronunciation = review.pronunciation
         language_level = await self._get_language_level(review.level)
         word.level = language_level.name
         word.language_level = language_level
@@ -64,12 +66,7 @@ class VocabularyReviewService:
         word.status = self._status_from_review(review)
         await self.session.flush()
 
-        logger.info(
-            f'review:\n{
-            review.translations}\n'
-            f'{review.level}\n'
-            f'{[[w, p] for w, p in review.synonyms]}'
-        )
+        logger.info(f'Проверка слова завершена: word_id={word_id} статус={word.status.value}')
 
 
         for synonym in _unique_synonyms(review.synonyms):
@@ -151,7 +148,7 @@ class VocabularyReviewService:
             part_of_speech=(
                 preferred_part_of_speech or analysis.part_of_speech
             ),
-            pronunciation=dictionary_data.pronunciation,
+            pronunciation=analysis.pronunciation,
             audio_url=dictionary_data.audio_url,
         )
         self.session.add(created_word)

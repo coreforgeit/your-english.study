@@ -53,10 +53,10 @@ def _upload_audio(key: str, content: bytes) -> None:
 
 
 async def ensure_hint_audio(word: WordEn) -> None:
-    if word.audio_url:
-        return
     # A stable key recovers an upload completed before a DB rollback or shutdown.
     key = f'words/en/{word.id}.mp3'
+    if word.audio_url == key:
+        return
     if not await asyncio.to_thread(_audio_exists, key):
         content = await TextToSpeechService().synthesize(
             word.word,

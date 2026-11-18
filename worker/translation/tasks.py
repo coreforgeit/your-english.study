@@ -65,9 +65,10 @@ async def record_translation_text_view(
                     async with asyncio.timeout(300):
                         async with session.begin():
                             await service.review_hint(word_id, payload.session_id)
-                        # A storage failure must not undo a completed GPT review.
+                        # Persist review separately; only expose the word in the
+                        # user's dictionary once its audio is safely stored.
                         async with session.begin():
-                            await service.save_hint_audio(word_id)
+                            await service.complete_hint(word_id, payload)
         except Exception as exc:
             # Transaction contexts roll back before the failure reaches the broker.
             logger.error(

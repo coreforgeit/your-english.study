@@ -76,11 +76,8 @@ class TranslationProcessingService:
         if word.status in (WordStatus.FORBIDDEN, WordStatus.MANUAL_REVIEW):
             return None
 
-        await VocabularyLearningService(self.session).record_learned_word(
-            user_id=payload.user_id,
-            word_id=word.id,
-            session_id=payload.session_id,
-        )
+        if not word.is_reviewed or not word.pronunciation:
+            word.status = WordStatus.CHECKING
         return word.id
 
     async def review_hint(self, word_id: int, session_id: str) -> None:
@@ -91,18 +88,26 @@ class TranslationProcessingService:
             raise LookupError('Hint word not found')
         if word.status in (WordStatus.FORBIDDEN, WordStatus.MANUAL_REVIEW):
             return
-        if not word.is_reviewed:
+        if not word.is_reviewed or not word.pronunciation or word.status == WordStatus.CHECKING:
             await VocabularyReviewService(
                 self.session,
                 TextModel.GPT_6_LUNA,
                 session_id=session_id,
-            ).review(word_id)
+            ).review(word_id, use_dictionary_audio=False)
 
-    async def save_hint_audio(self, word_id: int) -> None:
+    async def complete_hint(self, word_id: int, payload: TranslationTextViewedTask) -> None:
         word = await self.session.scalar(
             sa.select(WordEn).where(WordEn.id == word_id).with_for_update(),
         )
         if word is None:
             raise LookupError('Hint word not found')
-        if word.status == WordStatus.ALLOWED:
-            await ensure_hint_audio(word)
+        if word.status in (WordStatus.FORBIDDEN, WordStatus.MANUAL_REVIEW):
+            return
+        if word.status != WordStatus.ALLOWED or not word.is_reviewed or not word.pronunciation:
+            raise ValueError('Hint word review is incomplete')
+        await ensure_hint_audio(word)
+        await VocabularyLearningService(self.session).record_learned_word(
+            user_id=payload.user_id,
+            word_id=word.id,
+            session_id=payload.session_id,
+        )

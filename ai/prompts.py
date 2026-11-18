@@ -138,6 +138,7 @@ common dictionary sense. Translation variants must express that same sense, not 
 of the word.
 
 Return:
+- pronunciation: the English IPA transcription enclosed in slashes, e.g. /ˈbætəri/;
 - translations: common, natural Russian translations for the selected sense only;
 - synonyms: direct English synonyms, each in its dictionary form and with its part of speech;
 - level: the CEFR level A1, A2, B1, B2, C1, or C2 for learning this word in this sense;
@@ -161,6 +162,7 @@ senses of the word.
 
 Return:
 - part_of_speech: the full lowercase English name, for example noun, verb, adjective, or adverb;
+- pronunciation: the English IPA transcription enclosed in slashes, e.g. /ˈbætəri/;
 - translations: common, natural Russian translations for the selected sense only;
 - synonyms: direct English synonyms in dictionary form, each with its part of speech;
 - level: the CEFR level A1, A2, B1, B2, C1, or C2 for learning this word in this sense;
