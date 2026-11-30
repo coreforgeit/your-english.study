@@ -33,6 +33,51 @@ and sends the `test` task to RabbitMQ. Follow worker logs with:
 docker compose -f docker/docker-compose.yml logs -f worker
 ```
 
+## Browser admin
+
+The Starlette Admin interface is separate from the Telegram mini app. Open
+`http://localhost:8000/admin/` locally or `https://api.your-english.study/admin/`
+in a browser. It uses its own username/password login and session cookie.
+
+The admin is always mounted. Configure `.env` before starting the API:
+
+```dotenv
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=<your-long-unique-password>
+ADMIN_SESSION_SECRET=<random-secret-at-least-32-characters>
+```
+
+Generate a session secret with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+For local HTTP, set `DEBUG=1`; with `DEBUG=0`, admin cookies require HTTPS.
+Rebuild the API image after
+installing the new dependencies and recreate the container after changing `.env`:
+
+```powershell
+docker compose -f docker/docker-compose.yml up -d --build api
+```
+
+For production, include these settings in the `APP_ENV` GitHub Actions secret.
+The existing API reverse proxy already forwards `/admin/`; no new domain is needed.
+Missing credentials or a session secret of fewer than 32 characters prevents
+the API from starting. `ADMIN_SESSION_SECRET` signs cookies to prevent tampering;
+it is required over both HTTP and HTTPS. The session cookie's `Secure` flag
+is controlled by `DEBUG`: enabled when false, disabled when true.
+
+The Users table provides search, sorting, pagination, details, CSV/JSON export,
+and editing of `full_name` and `username`. Telegram ID and timestamps are read-only.
+Creation, deletion, and import are disabled: registration initializes related
+settings, and deletion would also remove learning history. Admin sessions expire
+after one hour of inactivity; changing the credentials or session secret invalidates
+existing cookies. No database migrations are needed.
+
+All other model tables are available as read-only views with search, sorting,
+pagination, details, and CSV/JSON export: user settings and sessions, language
+levels, English words, Russian translations, synonyms, learned words, repetition
+answers, vocabulary errors, translation topics/texts/views/errors, and AI usage.
+Foreign keys are displayed as IDs. Long text and JSON fields appear in details
+and exports rather than the list. Creation, editing, deletion, and import are
+disabled for these tables to preserve application and worker lifecycle rules.
+
 ## Translation trainer
 
 Text generation, answer checking, and vocabulary review use `gpt-6-luna` by default

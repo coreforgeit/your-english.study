@@ -1,0 +1,71 @@
+from fastapi import FastAPI
+from starlette.middleware import Middleware
+from starlette.middleware.sessions import SessionMiddleware
+from starlette_admin.contrib.sqla import Admin
+
+from api.admin.auth import AdminAuthProvider
+from api.admin.views import ReadOnlyAdminView, UserAdminView
+from core.config import Settings
+from db.models import (
+    AnswerError,
+    LanguageLevel,
+    LearnedWord,
+    TextModelUsage,
+    TranslationAnswerError,
+    TranslationText,
+    TranslationTextView,
+    TranslationTopic,
+    User,
+    UserSession,
+    UserSettings,
+    WordEn,
+    WordEnSynonym,
+    WordRepetitionAnswer,
+    WordRu,
+)
+from db.session import async_session_factory
+
+
+def setup_admin(app: FastAPI, config: Settings) -> None:
+    if not config.admin_username.strip() or not config.admin_password.get_secret_value():
+        raise ValueError('Для админки задайте ADMIN_USERNAME и ADMIN_PASSWORD')
+    secret = config.admin_session_secret.get_secret_value()
+    if len(secret) < 32:
+        raise ValueError('ADMIN_SESSION_SECRET должен содержать минимум 32 символа')
+
+    admin = Admin(
+        async_session_factory,
+        title='English Practice — админка',
+        auth_provider=AdminAuthProvider(config),
+        secret_key=secret,
+        middlewares=[
+            Middleware(
+                SessionMiddleware,
+                secret_key=secret,
+                session_cookie='ep_admin_session',
+                path='/admin',
+                max_age=3600,
+                same_site='lax',
+                https_only=not config.debug,
+            ),
+        ],
+    )
+    admin.add_view(UserAdminView(User))
+    for model, menu_label in (
+        (UserSettings, 'Настройки пользователей'),
+        (UserSession, 'Сессии пользователей'),
+        (LanguageLevel, 'Языковые уровни'),
+        (WordEn, 'Английские слова'),
+        (WordRu, 'Русские переводы'),
+        (WordEnSynonym, 'Синонимы'),
+        (LearnedWord, 'Изучаемые слова'),
+        (WordRepetitionAnswer, 'Ответы на повторения'),
+        (AnswerError, 'Ошибки в словах'),
+        (TranslationTopic, 'Темы переводов'),
+        (TranslationText, 'Тексты для перевода'),
+        (TranslationTextView, 'Просмотры текстов'),
+        (TranslationAnswerError, 'Ошибки в переводах'),
+        (TextModelUsage, 'Использование AI'),
+    ):
+        admin.add_view(ReadOnlyAdminView(model, menu_label=menu_label))
+    admin.mount_to(app)

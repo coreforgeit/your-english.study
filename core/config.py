@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # bot_token_test: str = ''
     api_host: str = '0.0.0.0'
     api_port: int = 8000
+    admin_username: str = 'admin'
+    admin_password: SecretStr = SecretStr('')
+    admin_session_secret: SecretStr = SecretStr('')
     site_url: str = 'https://your-english.study'
     www_url: str = 'https://www.your-english.study'
     app_url: str = 'https://app.your-english.study'
