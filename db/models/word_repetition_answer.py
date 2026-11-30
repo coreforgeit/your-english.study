@@ -1,5 +1,5 @@
 import sqlalchemy as sa
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from db.models.base import Base
 from enums import LearnedWordStatus
@@ -48,3 +48,6 @@ class WordRepetitionAnswer(Base):
         default=LearnedWordStatus.NEW,
         server_default=LearnedWordStatus.NEW,
     )
+
+    user: Mapped['User'] = relationship(viewonly=True)
+    word: Mapped['WordEn'] = relationship(viewonly=True)

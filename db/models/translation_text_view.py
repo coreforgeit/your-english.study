@@ -1,5 +1,5 @@
 import sqlalchemy as sa
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from db.models.base import Base
 
@@ -19,3 +19,6 @@ class TranslationTextView(Base):
     user_id: Mapped[int] = mapped_column(
         sa.ForeignKey('users.id', ondelete='CASCADE'),
     )
+
+    user: Mapped['User'] = relationship(viewonly=True)
+    text: Mapped['TranslationText'] = relationship(viewonly=True)

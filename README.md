@@ -74,7 +74,13 @@ All other model tables are available as read-only views with search, sorting,
 pagination, details, and CSV/JSON export: user settings and sessions, language
 levels, English words, Russian translations, synonyms, learned words, repetition
 answers, vocabulary errors, translation topics/texts/views/errors, and AI usage.
-Foreign keys are displayed as IDs. Long text and JSON fields appear in details
+All foreign keys show a readable label and a link to the related record:
+user names/usernames, English words, language levels, topic names, or short
+translation-text previews. Search and sorting use the related labels;
+CSV/JSON exports contain these labels as well. Optional links remain empty
+when their foreign key is NULL. The additional view-only ORM relationships
+do not change the database schema or require migrations.
+Long text and JSON fields appear in details
 and exports rather than the list. Creation, editing, deletion, and import are
 disabled for these tables to preserve application and worker lifecycle rules.
 

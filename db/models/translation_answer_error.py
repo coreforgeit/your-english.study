@@ -2,7 +2,7 @@ from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as psql
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from db.models.base import Base
 from enums import TranslationErrorType
@@ -41,3 +41,6 @@ class TranslationAnswerError(Base):
         ),
         index=True,
     )
+
+    user: Mapped['User'] = relationship(viewonly=True)
+    text: Mapped['TranslationText'] = relationship(viewonly=True)

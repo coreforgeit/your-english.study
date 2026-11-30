@@ -14,8 +14,9 @@ from api.admin import Admin, setup_admin
 from api.admin.views import ReadOnlyAdminView
 from core.config import settings
 from db.models import (
-    LanguageLevel, TranslationAnswerError, TranslationText, TranslationTopic,
-    User, WordEn,
+    AnswerError, LanguageLevel, LearnedWord, TranslationAnswerError, TranslationText,
+    TranslationTextView, TranslationTopic, User, UserSession, UserSettings,
+    WordEn, WordEnSynonym, WordRepetitionAnswer, WordRu,
 )
 from db.models.base import Base
 from enums import AnswerLanguage, TranslationErrorType
@@ -270,6 +271,40 @@ class AdminTest(unittest.TestCase):
         self.client.cookies.set('ep_admin_session', 'forged-cookie')
         self.assertEqual(self.client.get('/admin/user/list').status_code, 303)
 
+    def test_linked_words_display_search_sort_and_export_as_text(self) -> None:
+        with self.sessions() as session:
+            session.add_all([
+                WordEn(id=100, word='zebra'),
+                WordEn(id=200, word='apple'),
+                LearnedWord(id=1, user_id=42, word_id=100, session_id='test-session'),
+                LearnedWord(id=2, user_id=42, word_id=200, session_id='test-session'),
+                WordRu(id=1, word_en_id=100, word='зебра'),
+                WordRu(id=2, word_en_id=200, word='яблоко'),
+            ])
+            session.commit()
+        self.login()
+        for key, relation in (('learned-word', 'word'), ('word-ru', 'word_en')):
+            with self.subTest(key=key):
+                response = self.client.get(f'/admin/{key}/list?sort={relation}__asc')
+                self.assertEqual(response.status_code, 200)
+                self.assertLess(response.text.index('>apple</a>'), response.text.index('>zebra</a>'))
+                self.assertIn('/admin/word-en/detail?pk=200', response.text)
+                response = self.client.get(f'/admin/{key}/list?q=apple')
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('>apple</a>', response.text)
+                self.assertNotIn('>zebra</a>', response.text)
+                response = self.client.get(f'/admin/{key}/detail?pk=2')
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('apple', response.text)
+                for export_format in ('json', 'csv'):
+                    response = self.post(
+                        f'/admin/_api/{key}/action?name=export',
+                        {'format': export_format, 'scope': 'page'},
+                    )
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIn('apple', response.text)
+                    self.assertIn('zebra', response.text)
+
     def test_without_debug_http_does_not_send_session_cookie(self) -> None:
         self.client.base_url = 'http://testserver'
         response = self.login()
@@ -278,6 +313,129 @@ class AdminTest(unittest.TestCase):
         response = self.client.get('/admin/user/list')
         self.assertEqual(response.status_code, 303)
         self.assertIn('/admin/login?', response.headers['location'])
+
+    def seed_reference_records(self) -> None:
+        with self.sessions() as session:
+            session.add_all([
+                LanguageLevel(id=1, name='A1', grade=1),
+                LanguageLevel(id=2, name='B1', grade=3),
+                TranslationTopic(id=1, name='Daily life'),
+                WordEn(id=100, word='zebra', level_id=2),
+                WordEn(id=200, word='apple', level_id=1),
+                WordEn(id=300, word='unknown-level'),
+                WordRu(id=1, word_en_id=100, word='зебра'),
+                WordEnSynonym(id=1, word_en_id=100, synonym_word_en_id=200),
+                WordEnSynonym(id=2, word_en_id=200, synonym_word_en_id=100),
+                UserSettings(id=1, user_id=42, selected_language_level_id=1, system_language_level_id=2),
+                UserSettings(id=2, user_id=43, selected_language_level_id=2, system_language_level_id=1),
+                UserSession(id=1, user_id=42, session_id='test-session'),
+                LearnedWord(id=1, user_id=42, word_id=100, session_id='test-session'),
+                WordRepetitionAnswer(id=1, user_id=42, word_id=100, session_id='test-session', is_correct=True),
+                AnswerError(
+                    id=1, user_id=42, word_id=100, answer_type='text',
+                    answer_language='en', user_answer='wrong', correct_answer='zebra',
+                    is_correct=False,
+                ),
+                TranslationText(
+                    id=1, text='A sample text', hints=[], level_id=1, topic_id=1,
+                    language=AnswerLanguage.EN,
+                ),
+                TranslationText(
+                    id=2, text='Legacy text', hints=[], level_id=2,
+                    language=AnswerLanguage.EN,
+                ),
+                TranslationTextView(id=1, user_id=42, text_id=1),
+                TranslationAnswerError(
+                    id=1, user_id=42, text_id=1,
+                    answer_id=UUID('abcdefab-0000-0000-0000-000000000042'),
+                    error_index=0, original='a error', corrected='an error',
+                    comment='Article', error_type=TranslationErrorType.ARTICLES,
+                ),
+            ])
+            session.commit()
+
+    def test_all_foreign_keys_are_replaced_by_related_fields(self) -> None:
+        for view in self.admin._model_views:
+            field_names = {field.name for field in view.fields}
+            for column in view.model.__table__.columns:
+                if column.foreign_keys:
+                    with self.subTest(model=view.model.__name__, column=column.key):
+                        self.assertNotIn(column.key, field_names)
+                        self.assertTrue(any(
+                            column in relation.local_columns and name in field_names
+                            for name, relation in view.references.items()
+                        ))
+
+    def test_all_reference_labels_links_search_and_exports(self) -> None:
+        self.seed_reference_records()
+        user = ('Test Learner (@learner)', 'user', 42)
+        word = ('zebra', 'word-en', 100)
+        text = ('A sample text', 'translation-text', 1)
+        expected = {
+            'user-settings': {
+                'user': user, 'selected_language_level': ('A1', 'language-level', 1),
+                'system_language_level': ('B1', 'language-level', 2),
+            },
+            'user-session': {'user': user},
+            'word-en': {'language_level': ('B1', 'language-level', 2)},
+            'word-ru': {'word_en': word},
+            'word-en-synonym': {'word_en': word, 'synonym_word_en': ('apple', 'word-en', 200)},
+            'learned-word': {'user': user, 'word': word},
+            'word-repetition-answer': {'user': user, 'word': word},
+            'answer-error': {'user': user, 'word': word},
+            'translation-text': {'language_level': ('A1', 'language-level', 1), 'topic': ('Daily life', 'translation-topic', 1)},
+            'translation-text-view': {'user': user, 'text': text},
+            'translation-answer-error': {'user': user, 'text': text},
+        }
+        self.login()
+        for key, references in expected.items():
+            pk = 100 if key == 'word-en' else 1
+            with self.subTest(key=key):
+                detail = self.client.get(f'/admin/{key}/detail?pk={pk}')
+                self.assertEqual(detail.status_code, 200)
+                exported = self.post(
+                    f'/admin/_api/{key}/action?name=export',
+                    {'format': 'json', 'scope': 'page'},
+                )
+                self.assertEqual(exported.status_code, 200)
+                record = next(row for row in exported.json() if row['Id'] == pk)
+                view = next(view for view in self.admin._model_views if view.key == key)
+                captions = {field.name: field.label for field in view.fields}
+                for field, (label, target, target_pk) in references.items():
+                    self.assertIn(label, detail.text)
+                    self.assertIn(f'/admin/{target}/detail?pk={target_pk}', detail.text)
+                    self.assertEqual(record[captions[field]], label)
+                    response = self.client.get(f'/admin/{key}/list', params={'q': label.split()[0]})
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIn(label, response.text)
+
+    def test_repeated_targets_sort_without_ambiguous_joins(self) -> None:
+        self.seed_reference_records()
+        self.login()
+        for key, fields in (
+            ('word-en-synonym', ('word_en', 'synonym_word_en')),
+            ('user-settings', ('selected_language_level', 'system_language_level')),
+        ):
+            with self.subTest(key=key):
+                response = self.client.get(f'/admin/{key}/list', params=[
+                    ('sort', f'{fields[0]}__asc'), ('sort', f'{fields[1]}__desc'),
+                ])
+                self.assertEqual(response.status_code, 200)
+
+    def test_nullable_references_remain_empty(self) -> None:
+        self.seed_reference_records()
+        self.login()
+        for key, pk, field in (('word-en', 300, 'language_level'), ('translation-text', 2, 'topic')):
+            with self.subTest(key=key):
+                self.assertEqual(self.client.get(f'/admin/{key}/detail?pk={pk}').status_code, 200)
+                response = self.post(
+                    f'/admin/_api/{key}/action?name=export',
+                    {'format': 'json', 'scope': 'page'},
+                )
+                self.assertEqual(response.status_code, 200)
+                record = next(row for row in response.json() if row['Id'] == pk)
+                caption = 'Языковой уровень' if field == 'language_level' else 'Тема'
+                self.assertIsNone(record[caption])
 
     def test_admin_rejects_incomplete_configuration(self) -> None:
         for name, value in (
