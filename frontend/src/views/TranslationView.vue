@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ArrowRight, ArrowRightLeft, Mic, RefreshCw, Send } from '@lucide/vue';
+import { ArrowRight, ArrowRightLeft, Mic, RefreshCw, Send, Square, Trash2 } from '@lucide/vue';
 import AudioWaveform from '@/features/practice/components/AudioWaveform.vue';
 import { useTranslationSession } from '@/features/translation/composables/useTranslationSession';
 
 const {
   sourceLanguage, text, answer, recordedAudio, isLoading, isChecking, isBusy, errorMessage,
   isRecording, isStartingRecording, recordingAnalyser,
-  generateText, startRecording, finishRecording, submitRecording,
+  generateText, startRecording, finishRecording, stopRecording, deleteRecording, submitRecording,
 } = useTranslationSession();
 </script>
 
@@ -113,9 +113,14 @@ const {
         <AudioWaveform v-if="isRecording" :analyser="recordingAnalyser" :is-recording="isRecording" />
         <p class="translation-recording-hint">
           {{ isRecording
-            ? 'Записываем. Завершите ответ кнопкой или сделайте паузу 20 секунд.'
-            : 'Переведите текст голосом. Запись завершится после 20 секунд тишины.' }}
+            ? 'Записываем. Можно остановить запись, удалить её или отправить. После 20 секунд тишины запись отправится автоматически.'
+            : recordedAudio
+              ? 'Запись готова. Отправьте её на проверку или удалите, чтобы записать заново.'
+              : 'Переведите текст голосом. Запись отправится после 20 секунд тишины.' }}
         </p>
+        <button v-if="isRecording" type="button" class="translation-button translation-secondary" @click="stopRecording">
+          <Square :size="20" /> Остановить запись
+        </button>
         <button v-if="isRecording" type="button" class="translation-button translation-primary" @click="finishRecording">
           <Send :size="20" /> Отправить запись
         </button>
@@ -123,7 +128,10 @@ const {
           <Mic :size="20" /> {{ isStartingRecording ? 'Включаем микрофон…' : recordedAudio ? 'Записать заново' : 'Записать перевод' }}
         </button>
         <button v-if="recordedAudio && !isChecking" type="button" class="translation-button translation-primary" :disabled="isBusy" @click="submitRecording">
-          <Send :size="18" /> Отправить снова
+          <Send :size="18" /> Отправить запись
+        </button>
+        <button v-if="isRecording || recordedAudio" type="button" class="translation-button translation-secondary" :disabled="isChecking" @click="deleteRecording">
+          <Trash2 :size="18" /> Удалить запись
         </button>
       </div>
       <button type="button" class="translation-button translation-secondary" :disabled="isBusy" @click="generateText()">

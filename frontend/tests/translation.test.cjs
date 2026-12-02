@@ -45,13 +45,19 @@ test('translation API sends source language, original text and audio according t
 
 function mountSession(t, api) {
   let completeRecording;
+  const completions = [];
   const isRecording = vue.ref(false);
   const recorder = {
     isRecording, isStartingRecording: vue.ref(false), recordingAnalyser: vue.ref(null),
-    startRecording: async (callback) => { completeRecording = callback; isRecording.value = true; },
-    stopRecording: () => {
+    startRecording: async (callback) => {
+      completeRecording = callback;
+      completions.push(callback);
+      isRecording.value = true;
+    },
+    stopRecording: (_reason = 'manual', discard = false) => {
+      if (!isRecording.value) return;
       isRecording.value = false;
-      completeRecording({ blob: new Blob(['voice']), reason: 'manual' });
+      if (!discard) completeRecording({ blob: new Blob(['voice']), reason: 'manual' });
     },
   };
   const { useTranslationSession } = load('src/features/translation/composables/useTranslationSession.ts', {
@@ -69,7 +75,13 @@ function mountSession(t, api) {
   const app = renderer.createApp({ setup() { state = useTranslationSession(); return () => null; } });
   app.mount({});
   t.after(() => app.unmount());
-  return { state, unmount: () => app.unmount() };
+  return {
+    state, completions, unmount: () => app.unmount(),
+    stopAutomatically() {
+      isRecording.value = false;
+      completeRecording({ blob: new Blob(['voice']), reason: 'silence' });
+    },
+  };
 }
 
 async function flush() {
@@ -136,4 +148,82 @@ test('leaving the page aborts the request and ignores a late check result', asyn
   resolveAnswer(result);
   await flush();
   assert.equal(h.state.answer.value, null);
+});
+
+test('stop retains audio without submitting; the saved recording can be sent explicitly', async (t) => {
+  let checks = 0;
+  const h = mountSession(t, {
+    fetchTranslationText: async () => source,
+    checkTranslationAnswer: async () => { checks++; return result; },
+  });
+  await flush();
+  await h.state.startRecording();
+  h.state.stopRecording();
+  await flush();
+  assert.equal(h.state.isRecording.value, false);
+  assert.ok(h.state.recordedAudio.value);
+  assert.equal(h.state.isChecking.value, false);
+  assert.equal(checks, 0);
+  await h.state.submitRecording();
+  assert.equal(checks, 1);
+  assert.ok(h.state.answer.value);
+});
+
+test('delete discards active or stopped audio and allows a fresh recording', async (t) => {
+  for (const stopFirst of [false, true]) {
+    let checks = 0;
+    const h = mountSession(t, {
+      fetchTranslationText: async () => source,
+      checkTranslationAnswer: async () => { checks++; return result; },
+    });
+    await flush();
+    await h.state.startRecording();
+    if (stopFirst) h.state.stopRecording();
+    h.state.deleteRecording();
+    assert.equal(h.state.isRecording.value, false);
+    assert.equal(h.state.recordedAudio.value, null);
+    assert.equal(h.state.errorMessage.value, null);
+    assert.equal(h.state.text.value.id, source.id);
+    await h.state.startRecording();
+    // A late completion of the deleted recording must not restore or submit it.
+    h.completions[0]({ blob: new Blob(['deleted']), reason: 'manual' });
+    assert.equal(h.state.recordedAudio.value, null);
+    assert.equal(checks, 0);
+    h.state.finishRecording();
+    await flush();
+    assert.equal(checks, 1);
+    assert.ok(h.state.answer.value);
+  }
+});
+
+test('automatic stop still submits the recording', async (t) => {
+  let checks = 0;
+  const h = mountSession(t, {
+    fetchTranslationText: async () => source,
+    checkTranslationAnswer: async () => { checks++; return result; },
+  });
+  await flush();
+  await h.state.startRecording();
+  h.stopAutomatically();
+  await flush();
+  assert.equal(checks, 1);
+  assert.ok(h.state.answer.value);
+});
+
+test('deleting audio is disabled while its check is in progress', async (t) => {
+  let resolveAnswer;
+  const h = mountSession(t, {
+    fetchTranslationText: async () => source,
+    checkTranslationAnswer: () => new Promise((resolve) => { resolveAnswer = resolve; }),
+  });
+  await flush();
+  await h.state.startRecording();
+  h.state.finishRecording();
+  const pendingAudio = h.state.recordedAudio.value;
+  h.state.deleteRecording();
+  assert.equal(h.state.recordedAudio.value, pendingAudio);
+  assert.equal(h.state.isChecking.value, true);
+  resolveAnswer(result);
+  await flush();
+  assert.ok(h.state.answer.value);
 });

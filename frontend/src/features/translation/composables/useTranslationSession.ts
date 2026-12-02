@@ -24,6 +24,8 @@ export function useTranslationSession() {
     isLoading.value || isChecking.value || recorder.isStartingRecording.value || recorder.isRecording.value,
   );
   let requestController: AbortController | null = null;
+  let recordingVersion = 0;
+  let submitOnComplete = true;
   let disposed = false;
 
   async function generateText(language = sourceLanguage.value) {
@@ -37,6 +39,7 @@ export function useTranslationSession() {
       text.value = nextText;
       sourceLanguage.value = nextText.language;
       answer.value = null;
+      recordingVersion++;
       recordedAudio.value = null;
     } catch (error) {
       if (!disposed) errorMessage.value = getApiErrorMessage(error, 'Не удалось получить текст для перевода.');
@@ -68,15 +71,17 @@ export function useTranslationSession() {
     if (!text.value || answer.value || isBusy.value) return;
     errorMessage.value = null;
     recordedAudio.value = null;
+    const version = ++recordingVersion;
+    submitOnComplete = true;
     try {
       await recorder.startRecording(({ blob }) => {
-        if (disposed) return;
+        if (disposed || version !== recordingVersion) return;
         if (!blob.size || blob.size > APP_LIMITS.translation.maxAudioBytes) {
           errorMessage.value = blob.size ? 'Запись слишком большая. Запишите более короткий ответ.' : 'Запись пустая. Попробуйте ещё раз.';
           return;
         }
         recordedAudio.value = blob;
-        void submitRecording();
+        if (submitOnComplete) void submitRecording();
       });
     } catch {
       if (!disposed) errorMessage.value = 'Не удалось включить микрофон. Проверьте разрешение на запись в браузере или Telegram.';
@@ -84,8 +89,23 @@ export function useTranslationSession() {
   }
 
   function finishRecording() {
+    if (!recorder.isRecording.value) return;
     // Ручное завершение и пауза в 20 секунд одинаково отправляют голосовой ответ.
     recorder.stopRecording();
+  }
+
+  function stopRecording() {
+    if (!recorder.isRecording.value) return;
+    submitOnComplete = false;
+    recorder.stopRecording();
+  }
+
+  function deleteRecording() {
+    if (isLoading.value || isChecking.value || recorder.isStartingRecording.value) return;
+    recordingVersion++;
+    recorder.stopRecording('manual', true);
+    recordedAudio.value = null;
+    errorMessage.value = null;
   }
 
   onMounted(() => { void generateText(); });
@@ -98,6 +118,6 @@ export function useTranslationSession() {
     sourceLanguage, text, answer, recordedAudio, isLoading, isChecking, isBusy, errorMessage,
     isRecording: recorder.isRecording, isStartingRecording: recorder.isStartingRecording,
     recordingAnalyser: recorder.recordingAnalyser,
-    generateText, startRecording, finishRecording, submitRecording,
+    generateText, startRecording, finishRecording, stopRecording, deleteRecording, submitRecording,
   };
 }
