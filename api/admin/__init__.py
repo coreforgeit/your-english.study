@@ -1,9 +1,9 @@
 from fastapi import FastAPI
 from starlette.middleware import Middleware
-from starlette.middleware.sessions import SessionMiddleware
 from starlette_admin.contrib.sqla import Admin
 
 from api.admin.auth import AdminAuthProvider
+from api.admin.session import ADMIN_SESSION_MAX_AGE, AdminSessionMiddleware
 from api.admin.views import (
     ReadOnlyAdminView,
     StatusEditableAdminView,
@@ -45,11 +45,11 @@ def setup_admin(app: FastAPI, config: Settings) -> None:
         secret_key=secret,
         middlewares=[
             Middleware(
-                SessionMiddleware,
+                AdminSessionMiddleware,
                 secret_key=secret,
                 session_cookie='ep_admin_session',
                 path='/admin',
-                max_age=3600,
+                max_age=ADMIN_SESSION_MAX_AGE,
                 same_site='lax',
                 https_only=not config.debug,
             ),

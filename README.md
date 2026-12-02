@@ -66,9 +66,13 @@ is controlled by `DEBUG`: enabled when false, disabled when true.
 The Users table provides search, sorting, pagination, details, CSV/JSON export,
 and editing of `full_name` and `username`. Telegram ID and timestamps are read-only.
 Creation, deletion, and import are disabled: registration initializes related
-settings, and deletion would also remove learning history. Admin sessions expire
-after one hour of inactivity; changing the credentials or session secret invalidates
-existing cookies. No database migrations are needed.
+settings, and deletion would also remove learning history. With **Remember me**
+checked, the signed session cookie persists for 30 days. Without it, the cookie
+is a browser-session cookie and is removed when the browser clears session cookies
+on exit. Both modes have a server-side signature lifetime of 30 days; changing
+the credentials or session secret invalidates existing cookies. Browser session
+restore settings may preserve session cookies across restarts. No database
+migrations are needed.
 
 All other model tables are available with search, sorting,
 pagination, details, and CSV/JSON export: user settings and sessions, language

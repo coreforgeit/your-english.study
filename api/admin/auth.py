@@ -4,6 +4,7 @@ import hmac
 from starlette.requests import Request
 from starlette_admin.auth import AdminUser, AuthProvider, LoginFailed
 
+from api.admin.session import REMEMBER_ME_KEY
 from core.config import Settings
 
 
@@ -39,6 +40,7 @@ class AdminAuthProvider(AuthProvider):
             raise LoginFailed('Неверный логин или пароль')
         request.session.clear()
         request.session['admin_token'] = self._session_token
+        request.session[REMEMBER_ME_KEY] = remember_me
 
     async def authenticate(self, request: Request) -> AdminUser | None:
         token = request.session.get('admin_token')

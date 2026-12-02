@@ -1,4 +1,5 @@
 import unittest
+import time
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
@@ -77,11 +78,14 @@ class AdminTest(unittest.TestCase):
             'csrftoken': self.client.cookies['starlette_admin_csrftoken'],
         })
 
-    def login(self):
+    def login(self, *, remember_me: bool = False):
         self.assertEqual(self.client.get('/admin/login').status_code, 200)
-        return self.post('/admin/login', {
+        data = {
             'username': 'administrator', 'password': 'test-password',
-        })
+        }
+        if remember_me:
+            data['remember_me'] = 'on'
+        return self.post('/admin/login', data)
 
     def test_anonymous_requests_require_browser_login(self) -> None:
         for path in ('/admin/', '/admin/user/list', '/admin/user/detail?pk=42'):
@@ -107,14 +111,58 @@ class AdminTest(unittest.TestCase):
         response = self.login()
         self.assertEqual(response.status_code, 303)
         cookie = response.headers['set-cookie'].lower()
-        for attribute in ('ep_admin_session=', 'httponly', 'secure', 'path=/admin', 'max-age=3600'):
+        for attribute in ('ep_admin_session=', 'httponly', 'secure', 'path=/admin'):
             self.assertIn(attribute, cookie)
+        self.assertNotIn('max-age=', cookie)
         self.assertNotIn('test-password', cookie)
         response = self.client.get('/admin/user/list?q=learner')
         self.assertEqual(response.status_code, 200)
         self.assertIn('Test Learner', response.text)
         self.assertNotIn('Another User', response.text)
         self.assertEqual(self.client.get('/admin/user/detail?pk=42').status_code, 200)
+
+    def test_remember_me_persists_cookie_for_30_days_and_survives_browser_restart(self) -> None:
+        response = self.login(remember_me=True)
+        self.assertEqual(response.status_code, 303)
+        cookie = response.headers['set-cookie'].lower()
+        for attribute in ('max-age=2592000', 'httponly', 'secure', 'samesite=lax', 'path=/admin'):
+            self.assertIn(attribute, cookie)
+        self.client.cookies.jar.clear_session_cookies()
+        reopened = self.make_client()
+        reopened.cookies.update(self.client.cookies)
+        self.assertEqual(reopened.get('/admin/user/list').status_code, 200)
+
+    def test_login_without_remember_me_ends_when_browser_session_cookies_are_cleared(self) -> None:
+        response = self.login()
+        cookie = response.headers['set-cookie'].lower()
+        self.assertNotIn('max-age=', cookie)
+        self.assertNotIn('expires=', cookie)
+        # A later response must not turn the login into a persistent cookie.
+        self.client.get('/admin/user/list')
+        self.client.cookies.jar.clear_session_cookies()
+        reopened = self.make_client()
+        reopened.cookies.update(self.client.cookies)
+        self.assertEqual(reopened.get('/admin/user/list').status_code, 303)
+
+    def test_remembered_session_is_accepted_after_29_days_and_expires_after_30(self) -> None:
+        issued_at = int(time.time())
+        with patch('itsdangerous.timed.TimestampSigner.get_timestamp', return_value=issued_at):
+            self.login(remember_me=True)
+        original_cookies = dict(self.client.cookies)
+        for days, expected_status in ((29, 200), (31, 303)):
+            with self.subTest(days=days):
+                reopened = self.make_client()
+                reopened.cookies.update(original_cookies)
+                with patch('itsdangerous.timed.TimestampSigner.get_timestamp', return_value=issued_at + days * 86400):
+                    self.assertEqual(reopened.get('/admin/user/list').status_code, expected_status)
+
+    def test_logout_clears_remembered_session(self) -> None:
+        self.login(remember_me=True)
+        response = self.post('/admin/logout', {})
+        self.assertEqual(response.status_code, 303)
+        self.assertIn('expires=thu, 01 jan 1970', response.headers['set-cookie'].lower())
+        self.assertNotIn('ep_admin_session', self.client.cookies)
+        self.assertEqual(self.client.get('/admin/user/list').status_code, 303)
 
     def test_edit_saves_only_profile_fields(self) -> None:
         self.login()
