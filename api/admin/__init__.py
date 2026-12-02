@@ -4,7 +4,12 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette_admin.contrib.sqla import Admin
 
 from api.admin.auth import AdminAuthProvider
-from api.admin.views import ReadOnlyAdminView, UserAdminView
+from api.admin.views import (
+    ReadOnlyAdminView,
+    StatusEditableAdminView,
+    UserAdminView,
+    WordAdminView,
+)
 from core.config import Settings
 from db.models import (
     AnswerError,
@@ -67,5 +72,11 @@ def setup_admin(app: FastAPI, config: Settings) -> None:
         (TranslationAnswerError, 'Ошибки в переводах'),
         (TextModelUsage, 'Использование AI'),
     ):
-        admin.add_view(ReadOnlyAdminView(model, menu_label=menu_label))
+        if model is WordEn:
+            view_type = WordAdminView
+        elif model is LearnedWord:
+            view_type = StatusEditableAdminView
+        else:
+            view_type = ReadOnlyAdminView
+        admin.add_view(view_type(model, menu_label=menu_label))
     admin.mount_to(app)

@@ -1,17 +1,26 @@
+import logging
 from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import JSON, String, Text, cast, false, inspect, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import RelationshipProperty
 from sqlalchemy.sql import Select
 from starlette.requests import Request
-from starlette_admin import DateTimeField, HasOne, IntegerField, StringField
+from starlette.responses import Response
+from starlette_admin import DateTimeField, HasOne, IntegerField, StringField, row_action
 from starlette_admin.contrib.sqla import ModelView
-from starlette_admin.exceptions import FormValidationError
+from starlette_admin.exceptions import ActionFailed, FormValidationError
+from starlette_admin.flash import flash
 from starlette_admin.helpers import slugify_class_name
-from starlette_admin.types import RequestAction
+from starlette_admin.types import RequestAction, RowActionsDisplayType
+from taskiq.exceptions import SendTaskError
 
+from api.services.word_review import WordReviewPendingError, enqueue_word_review
 from db.models import LanguageLevel, TranslationText, TranslationTopic, User, WordEn
+
+
+logger = logging.getLogger(__name__)
 
 
 REFERENCE_FIELDS = {
@@ -21,6 +30,7 @@ REFERENCE_FIELDS = {
     TranslationTopic: ('name',),
     TranslationText: ('text',),
 }
+
 REFERENCE_LABELS = {
     'user': 'Пользователь',
     'word': 'Английское слово',
@@ -141,6 +151,80 @@ class ReadOnlyAdminView(ModelView):
 
     def can_import(self, request: Request) -> bool:
         return False
+
+
+class StatusEditableAdminView(ReadOnlyAdminView):
+    inline_editable_fields = ['status']
+
+    async def validate(self, request: Request, data: dict[str, Any]) -> None:
+        status_enum = inspect(self.model).columns.status.type.enum_class
+        try:
+            data['status'] = status_enum(data.get('status'))
+        except (TypeError, ValueError):
+            raise FormValidationError({'status': 'Выберите допустимый статус'}) from None
+
+    def can_edit(self, request: Request) -> bool:
+        return getattr(request.state, 'action', None) in (
+            RequestAction.LIST, RequestAction.INLINE_EDIT,
+        )
+
+    async def is_row_action_allowed(self, request: Request, name: str) -> bool:
+        if name == 'edit':
+            return False
+        return await super().is_row_action_allowed(request, name)
+
+
+class WordAdminView(StatusEditableAdminView):
+    row_actions_display_type = RowActionsDisplayType.INLINE_LINKS
+
+    async def handle_row_action(
+        self, request: Request, pk: Any, name: str,
+    ) -> Response | None:
+        if name == 'review':
+            try:
+                pk = int(pk)
+            except (TypeError, ValueError):
+                raise ActionFailed('Некорректный ID слова') from None
+            if pk <= 0:
+                raise ActionFailed('Некорректный ID слова')
+        return await super().handle_row_action(request, pk, name)
+
+    @row_action(
+        name='review',
+        text='Проверить',
+        confirmation='Отправить слово на проверку в GPT?',
+        submit_btn_text='Проверить',
+        icon_class='fa fa-check-circle',
+    )
+    async def review_action(self, request: Request, pk: Any) -> None:
+        word_id = int(pk)
+        try:
+            await enqueue_word_review(word_id)
+        except WordReviewPendingError:
+            raise ActionFailed('Слово уже ожидает проверки. Обновите страницу позже.') from None
+        except LookupError:
+            raise ActionFailed('Слово не найдено') from None
+        except SendTaskError as exc:
+            logger.error(
+                f'Не удалось отправить слово на проверку из админки: '
+                f'word_id={word_id} причина={type(exc.__cause__).__name__}',
+            )
+            raise ActionFailed(
+                'Не удалось отправить слово на проверку. Повторите попытку позже.',
+            ) from None
+        except SQLAlchemyError as exc:
+            logger.error(
+                f'Ошибка БД при отправке слова на проверку из админки: '
+                f'word_id={word_id} тип_ошибки={type(exc).__name__}',
+            )
+            raise ActionFailed(
+                'Не удалось сохранить статус проверки. Повторите попытку позже.',
+            ) from None
+        flash(
+            request,
+            'Слово отправлено на проверку. Обновите страницу позже, чтобы увидеть результат.',
+            'success',
+        )
 
 
 class UserAdminView(ModelView):

@@ -70,7 +70,7 @@ settings, and deletion would also remove learning history. Admin sessions expire
 after one hour of inactivity; changing the credentials or session secret invalidates
 existing cookies. No database migrations are needed.
 
-All other model tables are available as read-only views with search, sorting,
+All other model tables are available with search, sorting,
 pagination, details, and CSV/JSON export: user settings and sessions, language
 levels, English words, Russian translations, synonyms, learned words, repetition
 answers, vocabulary errors, translation topics/texts/views/errors, and AI usage.
@@ -81,8 +81,23 @@ CSV/JSON exports contain these labels as well. Optional links remain empty
 when their foreign key is NULL. The additional view-only ORM relationships
 do not change the database schema or require migrations.
 Long text and JSON fields appear in details
-and exports rather than the list. Creation, editing, deletion, and import are
-disabled for these tables to preserve application and worker lifecycle rules.
+and exports rather than the list. Creation, deletion, import, and full edit
+forms are disabled for these tables to preserve application and worker lifecycle rules.
+
+English words also have a **Проверить** row action in the list and details.
+After confirmation, it marks the word as `checking` and publishes the existing
+`review_word` task to RabbitMQ using the default `WordReviewRequest` model.
+The worker runs the existing GPT review and persists pronunciation, translations,
+language level, review flag/status, and synonyms. Refresh the page to see the result.
+Repeated requests while a word is `checking` do not enqueue another review.
+If publishing fails, the previous status is restored unless the worker has already
+completed the review. RabbitMQ and the worker must be running.
+
+In English words and learned words, `status` is editable directly in the list
+using Starlette Admin's `inline_editable_fields`. Click the status cell, select
+an enum value, and save; the row refreshes after a successful save. Other fields
+and the full edit forms remain read-only. Changing a status manually does not
+enqueue a GPT review; use **Проверить** to run the review.
 
 ## Translation trainer
 

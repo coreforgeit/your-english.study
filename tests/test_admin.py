@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
 from fastapi import FastAPI
@@ -9,9 +9,12 @@ from sqlalchemy import JSON, MetaData, create_engine
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+from sqlalchemy.exc import SQLAlchemyError
+from taskiq.exceptions import SendTaskError
 
 from api.admin import Admin, setup_admin
 from api.admin.views import ReadOnlyAdminView
+from api.services.word_review import WordReviewPendingError
 from core.config import settings
 from db.models import (
     AnswerError, LanguageLevel, LearnedWord, TranslationAnswerError, TranslationText,
@@ -19,7 +22,7 @@ from db.models import (
     WordEn, WordEnSynonym, WordRepetitionAnswer, WordRu,
 )
 from db.models.base import Base
-from enums import AnswerLanguage, TranslationErrorType
+from enums import AnswerLanguage, LearnedWordStatus, TranslationErrorType, WordStatus
 
 
 class AdminTest(unittest.TestCase):
@@ -444,3 +447,140 @@ class AdminTest(unittest.TestCase):
         ):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 setup_admin(FastAPI(), self.config.model_copy(update={name: value}))
+
+    def test_inline_status_editor_is_available_for_both_word_tables(self) -> None:
+        self.seed_reference_records()
+        self.login()
+        for key, pk, expected_status in (
+            ('word-en', 100, WordStatus.FORBIDDEN.value),
+            ('learned-word', 1, LearnedWordStatus.LEARNED.value),
+        ):
+            with self.subTest(key=key):
+                response = self.client.get(f'/admin/{key}/list')
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('data-sa-inline-edit', response.text)
+                self.assertNotIn('data-sa-name="edit"', response.text)
+                response = self.client.get(
+                    f'/admin/_api/{key}/inline-edit?pk={pk}&field=status',
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(f'value="{expected_status}"', response.text)
+
+    def test_inline_status_updates_only_status_and_refreshes_row(self) -> None:
+        self.seed_reference_records()
+        self.login()
+        for key, model, pk, status in (
+            ('word-en', WordEn, 100, WordStatus.FORBIDDEN),
+            ('learned-word', LearnedWord, 1, LearnedWordStatus.LEARNED),
+        ):
+            with self.subTest(key=key):
+                response = self.post(
+                    f'/admin/_api/{key}/inline-edit?pk={pk}&field=status',
+                    {'status': status.value, 'word': 'unexpected', 'user_id': '43', 'review_count': '99'},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()['field'], 'status')
+                with self.sessions() as session:
+                    record = session.get(model, pk)
+                    self.assertEqual(record.status, status)
+                    if model is WordEn:
+                        self.assertEqual(record.word, 'zebra')
+                    else:
+                        self.assertEqual(record.user_id, 42)
+                        self.assertEqual(record.review_count, 0)
+                response = self.client.get(f'/admin/_api/{key}/inline-edit/row?pk={pk}')
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(status.name, response.text)
+
+    def test_inline_status_rejects_unknown_values_and_other_fields(self) -> None:
+        self.seed_reference_records()
+        self.login()
+        for key, pk in (('word-en', 100), ('learned-word', 1)):
+            with self.subTest(key=key):
+                wrong_enum_value = 'new' if key == 'word-en' else 'allowed'
+                for invalid_status in ('invalid', '', wrong_enum_value):
+                    response = self.post(
+                        f'/admin/_api/{key}/inline-edit?pk={pk}&field=status',
+                        {'status': invalid_status},
+                    )
+                    self.assertEqual(response.status_code, 422)
+                for field in ('word', 'user_id', 'is_reviewed', 'review_count'):
+                    response = self.post(
+                        f'/admin/_api/{key}/inline-edit?pk={pk}&field={field}', {field: '99'},
+                    )
+                    self.assertEqual(response.status_code, 403)
+                self.assertEqual(self.client.get(f'/admin/{key}/edit?pk={pk}').status_code, 403)
+        with self.sessions() as session:
+            self.assertEqual(session.get(WordEn, 100).status, WordStatus.ALLOWED)
+            self.assertEqual(session.get(LearnedWord, 1).status, LearnedWordStatus.NEW)
+
+    def test_inline_status_requires_login_and_csrf(self) -> None:
+        self.seed_reference_records()
+        for key, pk in (('word-en', 100), ('learned-word', 1)):
+            response = self.client.get(f'/admin/_api/{key}/inline-edit?pk={pk}&field=status')
+            self.assertEqual(response.status_code, 303)
+        self.login()
+        for key, pk in (('word-en', 100), ('learned-word', 1)):
+            response = self.client.post(
+                f'/admin/_api/{key}/inline-edit?pk={pk}&field=status', data={'status': 'allowed'},
+            )
+            self.assertEqual(response.status_code, 403)
+        response = self.post('/admin/_api/word-ru/inline-edit?pk=1&field=word', {'word': 'test'})
+        self.assertEqual(response.status_code, 403)
+
+    @patch('api.admin.views.enqueue_word_review', new_callable=AsyncMock)
+    def test_english_word_review_button_sends_task_and_shows_message(self, enqueue) -> None:
+        self.seed_reference_records()
+        self.login()
+        for page in ('list', 'detail?pk=100'):
+            response = self.client.get(f'/admin/word-en/{page}')
+            self.assertEqual(response.status_code, 200)
+            self.assertIn('data-sa-name="review"', response.text)
+            self.assertIn('Проверить', response.text)
+        response = self.post('/admin/_api/word-en/row-action?name=review&pk=100', {})
+        self.assertEqual(response.status_code, 200)
+        enqueue.assert_awaited_once_with(100)
+        response = self.client.get(response.json()['redirect'])
+        self.assertIn('Слово отправлено на проверку', response.text)
+
+    @patch('api.admin.views.enqueue_word_review', new_callable=AsyncMock)
+    def test_review_requires_login_and_csrf(self, enqueue) -> None:
+        self.client.get('/admin/login')
+        path = '/admin/_api/word-en/row-action?name=review&pk=100'
+        self.assertEqual(self.post(path, {}).status_code, 303)
+        self.login()
+        self.assertEqual(self.client.post(path).status_code, 403)
+        enqueue.assert_not_awaited()
+
+    @patch('api.admin.views.enqueue_word_review', new_callable=AsyncMock)
+    def test_review_is_only_available_for_english_words(self, enqueue) -> None:
+        self.login()
+        response = self.post('/admin/_api/user/row-action?name=review&pk=42', {})
+        self.assertEqual(response.status_code, 400)
+        enqueue.assert_not_awaited()
+
+    @patch('api.admin.views.enqueue_word_review', new_callable=AsyncMock)
+    def test_review_reports_queue_database_pending_and_missing_errors(self, enqueue) -> None:
+        self.seed_reference_records()
+        self.login()
+        for error, expected in (
+            (SendTaskError(), 'Не удалось отправить слово'),
+            (SQLAlchemyError('private database details'), 'Не удалось сохранить статус'),
+            (WordReviewPendingError(), 'Слово уже ожидает проверки'),
+            (LookupError(), 'Слово не найдено'),
+        ):
+            with self.subTest(error=type(error).__name__):
+                enqueue.side_effect = error
+                response = self.post('/admin/_api/word-en/row-action?name=review&pk=100', {})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(expected, response.json()['msg'])
+                self.assertNotIn('private database details', response.text)
+
+    @patch('api.admin.views.enqueue_word_review', new_callable=AsyncMock)
+    def test_review_rejects_invalid_word_ids(self, enqueue) -> None:
+        self.login()
+        for word_id in ('bad', '0', '-1', ''):
+            with self.subTest(word_id=word_id):
+                response = self.post(f'/admin/_api/word-en/row-action?name=review&pk={word_id}', {})
+                self.assertEqual(response.status_code, 400)
+        enqueue.assert_not_awaited()
