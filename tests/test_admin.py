@@ -1,5 +1,6 @@
 import unittest
 import time
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
@@ -12,6 +13,8 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from sqlalchemy.exc import SQLAlchemyError
 from taskiq.exceptions import SendTaskError
+from uvicorn import Config
+import yaml
 
 from api.admin import Admin, setup_admin
 from api.admin.views import ReadOnlyAdminView
@@ -513,6 +516,54 @@ class AdminTest(unittest.TestCase):
                 )
                 self.assertEqual(response.status_code, 200)
                 self.assertIn(f'value="{expected_status}"', response.text)
+
+    @patch('api.admin.views.enqueue_word_review', new_callable=AsyncMock)
+    def test_https_proxy_generates_secure_action_and_inline_edit_urls(self, enqueue) -> None:
+        production = yaml.safe_load(
+            (Path(__file__).resolve().parents[1] / 'docker' / 'docker-compose.prod.yml')
+            .read_text(encoding='utf-8'),
+        )
+        api_service = production['services']['api']
+        # Trusting the private proxy requires keeping the API port unpublished.
+        self.assertNotIn('ports', api_service)
+        trusted_ips = api_service.get('environment', {}).get('FORWARDED_ALLOW_IPS', '127.0.0.1')
+        server = Config(
+            self.client.app, forwarded_allow_ips=trusted_ips,
+            log_config=None, interface='asgi3', lifespan='off',
+        )
+        server.load()
+
+        async def behind_caddy(scope, receive, send):
+            # The browser uses HTTPS, while Caddy reaches Uvicorn over HTTP
+            # from a Docker bridge address and sets X-Forwarded-Proto.
+            upstream_scope = {**scope, 'scheme': 'http', 'client': ('172.28.0.2', 12345)}
+            await server.loaded_app(upstream_scope, receive, send)
+
+        self.client = TestClient(
+            behind_caddy, base_url='https://testserver', follow_redirects=False,
+            headers={'X-Forwarded-Proto': 'https'},
+        )
+        self.addCleanup(self.client.close)
+        self.seed_reference_records()
+        login_response = self.login()
+        self.assertEqual(login_response.status_code, 303)
+        self.assertTrue(login_response.headers['location'].startswith('https://testserver/admin/'))
+        response = self.client.get('/admin/word-en/list?sort=status__desc')
+        self.assertEqual(response.status_code, 200)
+        for endpoint in ('row-action', 'inline-edit', 'inline-edit/row'):
+            self.assertIn(f'https://testserver/admin/_api/word-en/{endpoint}', response.text)
+            self.assertNotIn(f'http://testserver/admin/_api/word-en/{endpoint}', response.text)
+        response = self.post('/admin/_api/word-en/row-action?name=review&pk=100', {})
+        self.assertEqual(response.status_code, 200)
+        enqueue.assert_awaited_once_with(100)
+        self.assertTrue(response.json()['redirect'].startswith('https://testserver/admin/'))
+        response = self.post(
+            '/admin/_api/word-en/inline-edit?pk=100&field=status',
+            {'status': WordStatus.FORBIDDEN.value},
+        )
+        self.assertEqual(response.status_code, 200)
+        with self.sessions() as session:
+            self.assertEqual(session.get(WordEn, 100).status, WordStatus.FORBIDDEN)
 
     def test_inline_status_updates_only_status_and_refreshes_row(self) -> None:
         self.seed_reference_records()

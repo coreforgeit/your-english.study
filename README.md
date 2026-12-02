@@ -58,6 +58,12 @@ docker compose -f docker/docker-compose.yml up -d --build api
 
 For production, include these settings in the `APP_ENV` GitHub Actions secret.
 The existing API reverse proxy already forwards `/admin/`; no new domain is needed.
+Production Compose sets `FORWARDED_ALLOW_IPS=*` on the private API container so
+Uvicorn accepts Caddy's `X-Forwarded-Proto` and generates HTTPS admin action,
+inline-edit, and redirect URLs. The API port is not published to the host;
+this trust setting relies on requests reaching the API through the trusted proxy.
+After updating the production Compose file, recreate the API container to apply
+the environment change; rebuilding the image is not required for this setting.
 Missing credentials or a session secret of fewer than 32 characters prevents
 the API from starting. `ADMIN_SESSION_SECRET` signs cookies to prevent tampering;
 it is required over both HTTP and HTTPS. The session cookie's `Secure` flag

@@ -58,6 +58,9 @@ services:
     restart: unless-stopped
     env_file:
       - ../.env
+    environment:
+      # API is private; Caddy sets the original HTTPS scheme in proxy headers.
+      FORWARDED_ALLOW_IPS: "*"
     depends_on:
       db:
         condition: service_healthy
