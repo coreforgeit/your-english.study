@@ -99,7 +99,7 @@ After confirmation, it marks the word as `checking` and publishes the existing
 `review_word` task to RabbitMQ using the default `WordReviewRequest` model.
 The worker runs the existing GPT review and persists pronunciation, translations,
 language level, review flag/status, and synonyms. Refresh the page to see the result.
-Repeated requests while a word is `checking` do not enqueue another review.
+Words with status `checking` can be sent for review again to retry stuck tasks.
 If publishing fails, the previous status is restored unless the worker has already
 completed the review. RabbitMQ and the worker must be running.
 

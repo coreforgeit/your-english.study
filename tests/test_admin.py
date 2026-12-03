@@ -18,7 +18,6 @@ import yaml
 
 from api.admin import Admin, setup_admin
 from api.admin.views import ReadOnlyAdminView
-from api.services.word_review import WordReviewPendingError
 from core.config import settings
 from db.models import (
     AnswerError, LanguageLevel, LearnedWord, TranslationAnswerError, TranslationText,
@@ -659,13 +658,12 @@ class AdminTest(unittest.TestCase):
         enqueue.assert_not_awaited()
 
     @patch('api.admin.views.enqueue_word_review', new_callable=AsyncMock)
-    def test_review_reports_queue_database_pending_and_missing_errors(self, enqueue) -> None:
+    def test_review_reports_queue_database_and_missing_errors(self, enqueue) -> None:
         self.seed_reference_records()
         self.login()
         for error, expected in (
             (SendTaskError(), 'Не удалось отправить слово'),
             (SQLAlchemyError('private database details'), 'Не удалось сохранить статус'),
-            (WordReviewPendingError(), 'Слово уже ожидает проверки'),
             (LookupError(), 'Слово не найдено'),
         ):
             with self.subTest(error=type(error).__name__):
@@ -674,6 +672,17 @@ class AdminTest(unittest.TestCase):
                 self.assertEqual(response.status_code, 400)
                 self.assertIn(expected, response.json()['msg'])
                 self.assertNotIn('private database details', response.text)
+
+    @patch('api.admin.views.enqueue_word_review', new_callable=AsyncMock)
+    def test_review_button_resubmits_word_with_checking_status(self, enqueue) -> None:
+        self.seed_reference_records()
+        with self.sessions() as session:
+            session.get(WordEn, 100).status = WordStatus.CHECKING
+            session.commit()
+        self.login()
+        response = self.post('/admin/_api/word-en/row-action?name=review&pk=100', {})
+        self.assertEqual(response.status_code, 200)
+        enqueue.assert_awaited_once_with(100)
 
     @patch('api.admin.views.enqueue_word_review', new_callable=AsyncMock)
     def test_review_rejects_invalid_word_ids(self, enqueue) -> None:

@@ -16,7 +16,7 @@ from starlette_admin.helpers import slugify_class_name
 from starlette_admin.types import RequestAction, RowActionsDisplayType
 from taskiq.exceptions import SendTaskError
 
-from api.services.word_review import WordReviewPendingError, enqueue_word_review
+from api.services.word_review import enqueue_word_review
 from db.models import LanguageLevel, TranslationText, TranslationTopic, User, WordEn
 
 
@@ -200,8 +200,6 @@ class WordAdminView(StatusEditableAdminView):
         word_id = int(pk)
         try:
             await enqueue_word_review(word_id)
-        except WordReviewPendingError:
-            raise ActionFailed('Слово уже ожидает проверки. Обновите страницу позже.') from None
         except LookupError:
             raise ActionFailed('Слово не найдено') from None
         except SendTaskError as exc:

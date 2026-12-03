@@ -8,10 +8,6 @@ from enums import WordStatus
 from task_queue.tasks import review_word
 
 
-class WordReviewPendingError(ValueError):
-    pass
-
-
 async def enqueue_word_review(word_id: int) -> None:
     if word_id <= 0:
         raise ValueError('Некорректный ID слова')
@@ -23,9 +19,6 @@ async def enqueue_word_review(word_id: int) -> None:
         )
         if previous_status is None:
             raise LookupError('Слово не найдено')
-        if previous_status == WordStatus.CHECKING:
-            raise WordReviewPendingError('Слово уже ожидает проверки')
-
         await session.execute(
             update(WordEn).where(WordEn.id == word_id).values(status=WordStatus.CHECKING),
         )

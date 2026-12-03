@@ -6,7 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from taskiq.exceptions import SendTaskError
 
-from api.services.word_review import WordReviewPendingError, enqueue_word_review
+from api.services.word_review import enqueue_word_review
 from enums import TextModel, WordStatus
 
 
@@ -48,12 +48,15 @@ class WordReviewRequestTest(unittest.IsolatedAsyncioTestCase):
         self.send.assert_not_awaited()
         self.session.commit.assert_not_awaited()
 
-    async def test_pending_review_is_not_enqueued_again(self) -> None:
+    async def test_checking_word_can_be_enqueued_again(self) -> None:
         self.session.scalar.return_value = WordStatus.CHECKING
-        with self.assertRaises(WordReviewPendingError):
-            await enqueue_word_review(17)
-        self.send.assert_not_awaited()
-        self.session.execute.assert_not_awaited()
+        await enqueue_word_review(17)
+        await enqueue_word_review(17)
+        self.assertEqual(self.send.await_count, 2)
+        for call in self.send.await_args_list:
+            self.assertEqual(call.kwargs, {
+                'word_id': 17, 'model': TextModel.GPT_6_LUNA.value, 'session_id': None,
+            })
 
     async def test_publish_failure_restores_previous_status_conditionally(self) -> None:
         self.session.scalar.return_value = WordStatus.FORBIDDEN
