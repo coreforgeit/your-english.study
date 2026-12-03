@@ -50,12 +50,22 @@ class VocabularyReviewService:
 
         if use_dictionary_audio:
             await self._fill_dictionary_data(word)
-        review = await review_vocabulary_word(
-            word=word.word,
-            part_of_speech=word.part_of_speech,
-            model=self.model,
-            session_id=self.session_id,
-        )
+        review: VocabularyReviewResult
+        if not word.part_of_speech or not word.part_of_speech.strip():
+            review = await analyze_new_vocabulary_word(
+                word=word.word,
+                part_of_speech_hint=None,
+                model=self.model,
+                session_id=self.session_id,
+            )
+            word.part_of_speech = review.part_of_speech
+        else:
+            review = await review_vocabulary_word(
+                word=word.word,
+                part_of_speech=word.part_of_speech,
+                model=self.model,
+                session_id=self.session_id,
+            )
 
         self._add_translations(word, review.translations)
         word.pronunciation = review.pronunciation

@@ -202,17 +202,86 @@ class AdminTest(unittest.TestCase):
             'full_name': 'Changed',
         }).status_code, 403)
 
-    def test_create_delete_and_import_are_denied(self) -> None:
+    def test_create_and_import_are_denied(self) -> None:
         self.login()
         self.assertEqual(self.client.get('/admin/user/create').status_code, 403)
-        response = self.client.post('/admin/_api/user/row-action',
-            params={'name': 'delete', 'pk': '42'},
-            headers={'X-CSRFToken': self.client.cookies['starlette_admin_csrftoken']},
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn('Forbidden', response.text)
         response = self.post('/admin/_api/user/import', {})
         self.assertEqual(response.status_code, 403)
+        with self.sessions() as session:
+            self.assertIsNotNone(session.get(User, 42))
+
+    def test_delete_actions_are_visible_in_all_tables(self) -> None:
+        self.seed_reference_records()
+        self.login()
+        for view in self.admin._model_views:
+            with self.subTest(model=view.model.__name__):
+                response = self.client.get(f'/admin/{view.key}/list')
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('data-sa-name="delete"', response.text)
+        response = self.client.get('/admin/word-en/detail?pk=100')
+        self.assertIn('data-sa-name="delete"', response.text)
+
+    def test_delete_word_cascades_to_related_records(self) -> None:
+        self.seed_reference_records()
+        with self.engine.connect() as connection:
+            connection.exec_driver_sql('PRAGMA foreign_keys=ON')
+        self.login()
+        response = self.post('/admin/_api/word-en/row-action?name=delete&pk=100', {})
+        self.assertEqual(response.status_code, 200)
+        with self.sessions() as session:
+            self.assertIsNone(session.get(WordEn, 100))
+            for model in (WordRu, WordEnSynonym, LearnedWord, AnswerError, WordRepetitionAnswer):
+                with self.subTest(model=model.__name__):
+                    self.assertEqual(session.query(model).count(), 0)
+            self.assertIsNotNone(session.get(WordEn, 200))
+            self.assertIsNotNone(session.get(User, 42))
+
+    def test_delete_user_cascades_to_related_records(self) -> None:
+        self.seed_reference_records()
+        with self.engine.connect() as connection:
+            connection.exec_driver_sql('PRAGMA foreign_keys=ON')
+        self.login()
+        response = self.post('/admin/_api/user/row-action?name=delete&pk=42', {})
+        self.assertEqual(response.status_code, 200)
+        with self.sessions() as session:
+            self.assertIsNone(session.get(User, 42))
+            self.assertIsNone(session.get(UserSettings, 1))
+            for model in (
+                UserSession, LearnedWord, AnswerError, WordRepetitionAnswer,
+                TranslationTextView, TranslationAnswerError,
+            ):
+                with self.subTest(model=model.__name__):
+                    self.assertEqual(session.query(model).count(), 0)
+            self.assertIsNotNone(session.get(User, 43))
+            self.assertIsNotNone(session.get(UserSettings, 2))
+            self.assertIsNotNone(session.get(WordEn, 100))
+
+    def test_bulk_delete_removes_only_selected_rows(self) -> None:
+        with self.sessions() as session:
+            session.add_all([WordEn(id=100, word='one'), WordEn(id=200, word='two'),
+                             WordEn(id=300, word='three')])
+            session.commit()
+        self.login()
+        response = self.post('/admin/_api/word-en/action?name=delete&pks=100&pks=200', {})
+        self.assertEqual(response.status_code, 200)
+        with self.sessions() as session:
+            self.assertIsNone(session.get(WordEn, 100))
+            self.assertIsNone(session.get(WordEn, 200))
+            self.assertIsNotNone(session.get(WordEn, 300))
+
+    def test_delete_requires_login_and_csrf(self) -> None:
+        self.client.get('/admin/login')
+        paths = (
+            '/admin/_api/user/row-action?name=delete&pk=42',
+            '/admin/_api/user/action?name=delete&pks=42',
+        )
+        for path in paths:
+            with self.subTest(path=path, authenticated=False):
+                self.assertEqual(self.post(path, {}).status_code, 303)
+        self.login()
+        for path in paths:
+            with self.subTest(path=path, authenticated=True):
+                self.assertEqual(self.client.post(path).status_code, 403)
         with self.sessions() as session:
             self.assertIsNotNone(session.get(User, 42))
 
@@ -249,7 +318,7 @@ class AdminTest(unittest.TestCase):
                     self.client.get(f'/admin/{view.key}/list').status_code, 200,
                 )
 
-    def test_new_tables_require_login_and_deny_writes(self) -> None:
+    def test_new_tables_require_login_and_deny_create_edit_and_import(self) -> None:
         views = [view for view in self.admin._model_views if isinstance(view, ReadOnlyAdminView)]
         for view in views:
             with self.subTest(model=view.model.__name__, authenticated=False):
@@ -269,11 +338,6 @@ class AdminTest(unittest.TestCase):
                 self.assertEqual(
                     self.post(f'/admin/_api/{view.key}/import', {}).status_code, 403,
                 )
-                response = self.post(
-                    f'/admin/_api/{view.key}/row-action?name=delete&pk=42', {},
-                )
-                self.assertEqual(response.status_code, 400)
-                self.assertIn('Forbidden', response.text)
 
     def test_enum_json_and_uuid_records_render_and_export(self) -> None:
         answer_id = UUID('abcdefab-0000-0000-0000-000000000042')

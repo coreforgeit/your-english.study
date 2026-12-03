@@ -71,8 +71,8 @@ is controlled by `DEBUG`: enabled when false, disabled when true.
 
 The Users table provides search, sorting, pagination, details, CSV/JSON export,
 and editing of `full_name` and `username`. Telegram ID and timestamps are read-only.
-Creation, deletion, and import are disabled: registration initializes related
-settings, and deletion would also remove learning history. With **Remember me**
+Creation and import are disabled: registration initializes related
+settings. With **Remember me**
 checked, the signed session cookie persists for 30 days. Without it, the cookie
 is a browser-session cookie and is removed when the browser clears session cookies
 on exit. Both modes have a server-side signature lifetime of 30 days; changing
@@ -91,8 +91,13 @@ CSV/JSON exports contain these labels as well. Optional links remain empty
 when their foreign key is NULL. The additional view-only ORM relationships
 do not change the database schema or require migrations.
 Long text and JSON fields appear in details
-and exports rather than the list. Creation, deletion, import, and full edit
+and exports rather than the list. Creation, import, and full edit
 forms are disabled for these tables to preserve application and worker lifecycle rules.
+
+All tables support deleting individual rows and selected rows through the built-in
+delete actions with confirmation. Existing database and ORM rules apply:
+deleting a word also removes its translations, synonym links, and learning history;
+deleting a user removes their related settings and history.
 
 English words also have a **Проверить** row action in the list and details.
 After confirmation, it marks the word as `checking` and publishes the existing

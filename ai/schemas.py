@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from enums import VocabularyAnswerVerdict
 
@@ -30,7 +30,9 @@ class VocabularyReviewResult(BaseModel):
 
 
 class VocabularyCreationResult(VocabularyReviewResult):
-    part_of_speech: str
+    part_of_speech: Annotated[
+        str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=100),
+    ]
 
 
 class VocabularyAnswerCheckResult(BaseModel):

@@ -82,7 +82,10 @@ async def get_interval_repetitions(
 ) -> ApiResponse[list[int]]:
     service = VocabularyRepetitionService(session)
     word_ids = await service.get_due_word_ids(current_user.id)
-    logger.info(f'{word_ids}')
+    logger.info(
+        f'Слова для ежедневного повторения: '
+        f'user_id={current_user.id} word_ids={word_ids}',
+    )
     return ApiResponse[list[int]](data=word_ids)
 
 

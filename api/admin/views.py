@@ -147,7 +147,7 @@ class ReadOnlyAdminView(ModelView):
         return False
 
     def can_delete(self, request: Request) -> bool:
-        return False
+        return True
 
     def can_import(self, request: Request) -> bool:
         return False
@@ -260,12 +260,12 @@ class UserAdminView(ModelView):
         if errors:
             raise FormValidationError(errors)
 
-    # Registration creates UserSettings; deletion cascades to learning history.
+    # Registration creates UserSettings.
     def can_create(self, request: Request) -> bool:
         return False
 
     def can_delete(self, request: Request) -> bool:
-        return False
+        return True
 
     def can_import(self, request: Request) -> bool:
         return False

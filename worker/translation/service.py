@@ -76,7 +76,7 @@ class TranslationProcessingService:
         if word.status in (WordStatus.FORBIDDEN, WordStatus.MANUAL_REVIEW):
             return None
 
-        if not word.is_reviewed or not word.pronunciation:
+        if self._needs_review(word):
             word.status = WordStatus.CHECKING
         return word.id
 
@@ -88,7 +88,7 @@ class TranslationProcessingService:
             raise LookupError('Hint word not found')
         if word.status in (WordStatus.FORBIDDEN, WordStatus.MANUAL_REVIEW):
             return
-        if not word.is_reviewed or not word.pronunciation or word.status == WordStatus.CHECKING:
+        if self._needs_review(word):
             await VocabularyReviewService(
                 self.session,
                 TextModel.GPT_6_LUNA,
@@ -103,11 +103,20 @@ class TranslationProcessingService:
             raise LookupError('Hint word not found')
         if word.status in (WordStatus.FORBIDDEN, WordStatus.MANUAL_REVIEW):
             return
-        if word.status != WordStatus.ALLOWED or not word.is_reviewed or not word.pronunciation:
+        if word.status != WordStatus.ALLOWED or self._needs_review(word):
             raise ValueError('Hint word review is incomplete')
         await ensure_hint_audio(word)
         await VocabularyLearningService(self.session).record_learned_word(
             user_id=payload.user_id,
             word_id=word.id,
             session_id=payload.session_id,
+        )
+
+    @staticmethod
+    def _needs_review(word: WordEn) -> bool:
+        return (
+            not word.is_reviewed or word.status == WordStatus.CHECKING
+            or not word.pronunciation or not word.pronunciation.strip()
+            or not word.part_of_speech or not word.part_of_speech.strip()
+            or not word.translations
         )
