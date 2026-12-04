@@ -5,7 +5,7 @@ from starlette_admin.contrib.sqla import Admin
 from api.admin.auth import AdminAuthProvider
 from api.admin.session import ADMIN_SESSION_MAX_AGE, AdminSessionMiddleware
 from api.admin.views import (
-    ReadOnlyAdminView,
+    RecordAdminView,
     StatusEditableAdminView,
     UserAdminView,
     WordAdminView,
@@ -77,6 +77,6 @@ def setup_admin(app: FastAPI, config: Settings) -> None:
         elif model is LearnedWord:
             view_type = StatusEditableAdminView
         else:
-            view_type = ReadOnlyAdminView
+            view_type = RecordAdminView
         admin.add_view(view_type(model, menu_label=menu_label))
     admin.mount_to(app)

@@ -91,8 +91,11 @@ CSV/JSON exports contain these labels as well. Optional links remain empty
 when their foreign key is NULL. The additional view-only ORM relationships
 do not change the database schema or require migrations.
 Long text and JSON fields appear in details
-and exports rather than the list. Creation, import, and full edit
-forms are disabled for these tables to preserve application and worker lifecycle rules.
+and exports rather than the list. Creation and import are disabled.
+All tables provide full edit forms for their data fields, including text, JSON,
+statuses, and related records selected by their readable labels. IDs and creation/
+update timestamps are excluded from editing. View-only ORM references are saved
+by updating their foreign keys in the admin edit hook.
 
 All tables support deleting individual rows and selected rows through the built-in
 delete actions with confirmation. Existing database and ORM rules apply:
@@ -110,8 +113,8 @@ completed the review. RabbitMQ and the worker must be running.
 
 In English words and learned words, `status` is editable directly in the list
 using Starlette Admin's `inline_editable_fields`. Click the status cell, select
-an enum value, and save; the row refreshes after a successful save. Other fields
-and the full edit forms remain read-only. Changing a status manually does not
+an enum value, and save; the row refreshes after a successful save. Use the full
+edit form for other fields. Changing a status manually does not
 enqueue a GPT review; use **Проверить** to run the review.
 
 ## Translation trainer

@@ -1,8 +1,9 @@
 import logging
 from collections.abc import Sequence
 from typing import Any
+from uuid import UUID
 
-from sqlalchemy import JSON, String, Text, cast, false, inspect, or_, select
+from sqlalchemy import JSON, String, Text, Uuid, cast, false, inspect, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import RelationshipProperty
 from sqlalchemy.sql import Select
@@ -63,11 +64,12 @@ class ReferenceField(HasOne):
         return await super().serialize_value(request, value)
 
 
-class ReadOnlyAdminView(ModelView):
+class RecordAdminView(ModelView):
     page_size = 25
     page_size_options = [25, 50, 100]
     fields_default_sort = [('created_at', True), ('id', True)]
     importers = []
+    exclude_fields_from_edit = ['id', 'created_at', 'updated_at']
 
     def __init__(self, model: type[Any], *, menu_label: str) -> None:
         mapper = inspect(model)
@@ -87,6 +89,7 @@ class ReadOnlyAdminView(ModelView):
                 relation.key,
                 key=slugify_class_name(relation.mapper.class_.__name__),
                 label=REFERENCE_LABELS[relation.key],
+                required=not column.nullable,
             ))
         self.sortable_fields = [
             field.name if isinstance(field, ReferenceField) else field
@@ -144,7 +147,7 @@ class ReadOnlyAdminView(ModelView):
         return False
 
     def can_edit(self, request: Request) -> bool:
-        return False
+        return True
 
     def can_delete(self, request: Request) -> bool:
         return True
@@ -152,8 +155,46 @@ class ReadOnlyAdminView(ModelView):
     def can_import(self, request: Request) -> bool:
         return False
 
+    async def _arrange_data(
+        self, request: Request, data: dict[str, Any], is_edit: bool = False,
+    ) -> dict[str, Any]:
+        data = data.copy()
+        for name in self.references:
+            if data.get(name) == '':
+                data[name] = None
+        arranged = await super()._arrange_data(request, data, is_edit)
+        errors = {
+            name: 'Связанная запись не найдена'
+            for name in self.references
+            if data.get(name) is not None and name in arranged and arranged[name] is None
+        }
+        for column in inspect(self.model).columns:
+            if not isinstance(column.type, Uuid) or not column.type.as_uuid:
+                continue
+            value = arranged.get(column.key)
+            if value is not None:
+                try:
+                    arranged[column.key] = UUID(str(value))
+                except ValueError:
+                    errors[column.key] = 'Укажите корректный UUID'
+        if errors:
+            raise FormValidationError(errors)
+        return arranged
 
-class StatusEditableAdminView(ReadOnlyAdminView):
+    async def before_edit(
+        self, request: Request, data: dict[str, Any], obj: Any,
+    ) -> None:
+        await super().before_edit(request, data, obj)
+        for name, relation in self.references.items():
+            if not relation.viewonly or name not in data:
+                continue
+            # Assigning a view-only relationship does not persist its FK.
+            related = data[name]
+            for local, remote in relation.local_remote_pairs:
+                setattr(obj, local.key, None if related is None else getattr(related, remote.key))
+
+
+class StatusEditableAdminView(RecordAdminView):
     inline_editable_fields = ['status']
 
     async def validate(self, request: Request, data: dict[str, Any]) -> None:
@@ -162,16 +203,6 @@ class StatusEditableAdminView(ReadOnlyAdminView):
             data['status'] = status_enum(data.get('status'))
         except (TypeError, ValueError):
             raise FormValidationError({'status': 'Выберите допустимый статус'}) from None
-
-    def can_edit(self, request: Request) -> bool:
-        return getattr(request.state, 'action', None) in (
-            RequestAction.LIST, RequestAction.INLINE_EDIT,
-        )
-
-    async def is_row_action_allowed(self, request: Request, name: str) -> bool:
-        if name == 'edit':
-            return False
-        return await super().is_row_action_allowed(request, name)
 
 
 class WordAdminView(StatusEditableAdminView):

@@ -17,11 +17,11 @@ from uvicorn import Config
 import yaml
 
 from api.admin import Admin, setup_admin
-from api.admin.views import ReadOnlyAdminView
+from api.admin.views import RecordAdminView
 from core.config import settings
 from db.models import (
     AnswerError, LanguageLevel, LearnedWord, TranslationAnswerError, TranslationText,
-    TranslationTextView, TranslationTopic, User, UserSession, UserSettings,
+    TranslationTextView, TranslationTopic, TextModelUsage, User, UserSession, UserSettings,
     WordEn, WordEnSynonym, WordRepetitionAnswer, WordRu,
 )
 from db.models.base import Base
@@ -318,8 +318,8 @@ class AdminTest(unittest.TestCase):
                     self.client.get(f'/admin/{view.key}/list').status_code, 200,
                 )
 
-    def test_new_tables_require_login_and_deny_create_edit_and_import(self) -> None:
-        views = [view for view in self.admin._model_views if isinstance(view, ReadOnlyAdminView)]
+    def test_new_tables_require_login_and_deny_create_and_import(self) -> None:
+        views = [view for view in self.admin._model_views if isinstance(view, RecordAdminView)]
         for view in views:
             with self.subTest(model=view.model.__name__, authenticated=False):
                 response = self.client.get(f'/admin/{view.key}/list')
@@ -328,7 +328,7 @@ class AdminTest(unittest.TestCase):
         self.login()
         for view in views:
             with self.subTest(model=view.model.__name__, authenticated=True):
-                for page in ('create', 'edit?pk=42'):
+                for page in ('create',):
                     self.assertEqual(
                         self.client.get(f'/admin/{view.key}/{page}').status_code, 403,
                     )
@@ -338,6 +338,148 @@ class AdminTest(unittest.TestCase):
                 self.assertEqual(
                     self.post(f'/admin/_api/{view.key}/import', {}).status_code, 403,
                 )
+
+    def test_all_tables_have_edit_forms(self) -> None:
+        self.seed_reference_records()
+        with self.sessions() as session:
+            session.add(TextModelUsage(
+                id=1, model='test', scenario='word_review', input_tokens=1,
+                output_tokens=1, total_tokens=2, cost_usd=0,
+            ))
+            session.commit()
+        self.login()
+        for view in self.admin._model_views:
+            with self.subTest(model=view.model.__name__):
+                with self.sessions() as session:
+                    pk = session.query(view.model).first().id
+                response = self.client.get(f'/admin/{view.key}/edit?pk={pk}')
+                self.assertEqual(response.status_code, 200)
+                for field in ('id', 'created_at', 'updated_at'):
+                    self.assertNotIn(f'name="{field}"', response.text)
+                response = self.client.get(f'/admin/{view.key}/list')
+                self.assertIn('data-sa-name="edit"', response.text)
+
+    @patch('api.admin.views.enqueue_word_review', new_callable=AsyncMock)
+    def test_full_word_edit_saves_fields_and_preserves_id_and_created_at(self, enqueue) -> None:
+        self.seed_reference_records()
+        with self.sessions() as session:
+            created_at = session.get(WordEn, 100).created_at
+        self.login()
+        response = self.post('/admin/word-en/edit?pk=100', {
+            'word': 'horse', 'pronunciation': 'hors', 'part_of_speech': 'noun',
+            'country': 'both', 'source': 'admin', 'status': 'manual_review',
+            'is_reviewed': 'on', 'language_level': '1',
+            'id': '999', 'created_at': '2000-01-01T00:00:00',
+            'updated_at': '2000-01-01T00:00:00',
+        })
+        self.assertEqual(response.status_code, 303)
+        with self.sessions() as session:
+            word = session.get(WordEn, 100)
+            self.assertEqual(word.word, 'horse')
+            self.assertEqual(word.pronunciation, 'hors')
+            self.assertEqual(word.level_id, 1)
+            self.assertEqual(word.status, WordStatus.MANUAL_REVIEW)
+            self.assertTrue(word.is_reviewed)
+            self.assertEqual(word.created_at, created_at)
+            self.assertNotEqual(word.updated_at.year, 2000)
+            self.assertIsNone(session.get(WordEn, 999))
+        enqueue.assert_not_awaited()
+
+    def test_learned_word_full_edit_saves_status_and_relations(self) -> None:
+        self.seed_reference_records()
+        self.login()
+        response = self.post('/admin/learned-word/edit?pk=1', {
+            'user': '43', 'word': '200', 'session_id': 'changed-session',
+            'review_count': '3', 'status': 'learned',
+        })
+        self.assertEqual(response.status_code, 303)
+        with self.sessions() as session:
+            record = session.get(LearnedWord, 1)
+            self.assertEqual((record.user_id, record.word_id), (43, 200))
+            self.assertEqual(record.review_count, 3)
+            self.assertEqual(record.status, LearnedWordStatus.LEARNED)
+            self.assertEqual(record.session_id, 'changed-session')
+
+    def test_edit_persists_view_only_foreign_keys(self) -> None:
+        self.seed_reference_records()
+        self.login()
+        for key, model, data in (
+            ('word-repetition-answer', WordRepetitionAnswer, {
+                'user': '43', 'word': '200', 'session_id': 'test-session',
+                'is_correct': 'on', 'word_status': 'familiar',
+            }),
+            ('translation-text-view', TranslationTextView, {'user': '43', 'text': '2'}),
+            ('translation-answer-error', TranslationAnswerError, {
+                'user': '43', 'text': '2', 'error_index': '0',
+                'answer_id': 'abcdefab-0000-0000-0000-000000000042',
+                'original': 'a error', 'corrected': 'an error',
+                'comment': 'Updated', 'error_type': TranslationErrorType.ARTICLES.value,
+            }),
+        ):
+            with self.subTest(model=model.__name__):
+                response = self.post(f'/admin/{key}/edit?pk=1', data)
+                self.assertEqual(response.status_code, 303)
+                with self.sessions() as session:
+                    record = session.get(model, 1)
+                    self.assertEqual(record.user_id, 43)
+                    if model is WordRepetitionAnswer:
+                        self.assertEqual(record.word_id, 200)
+                    else:
+                        self.assertEqual(record.text_id, 2)
+
+    def test_edit_saves_json_and_clears_optional_reference(self) -> None:
+        self.seed_reference_records()
+        self.login()
+        response = self.post('/admin/translation-text/edit?pk=1', {
+            'text': 'Updated text', 'hints': '[{"word": "updated"}]',
+            'language_level': '2', 'topic': '', 'language': 'en',
+        })
+        self.assertEqual(response.status_code, 303)
+        with self.sessions() as session:
+            record = session.get(TranslationText, 1)
+            self.assertEqual(record.text, 'Updated text')
+            self.assertEqual(record.hints, [{'word': 'updated'}])
+            self.assertEqual(record.level_id, 2)
+            self.assertIsNone(record.topic_id)
+
+    def test_edit_rejects_invalid_uuid(self) -> None:
+        self.seed_reference_records()
+        self.login()
+        response = self.post('/admin/translation-answer-error/edit?pk=1', {
+            'user': '42', 'text': '1', 'answer_id': 'invalid', 'error_index': '0',
+            'original': 'a error', 'corrected': 'an error', 'comment': 'changed',
+            'error_type': TranslationErrorType.ARTICLES.value,
+        })
+        self.assertEqual(response.status_code, 422)
+        with self.sessions() as session:
+            record = session.get(TranslationAnswerError, 1)
+            self.assertEqual(record.answer_id, UUID('abcdefab-0000-0000-0000-000000000042'))
+            self.assertEqual(record.comment, 'Article')
+
+    def test_edit_rejects_invalid_and_missing_references(self) -> None:
+        self.seed_reference_records()
+        self.login()
+        for word_id in ('99999', ''):
+            with self.subTest(word_id=word_id):
+                response = self.post('/admin/word-ru/edit?pk=1', {
+                    'word': 'changed', 'word_en': word_id,
+                })
+                self.assertEqual(response.status_code, 422)
+        with self.sessions() as session:
+            record = session.get(WordRu, 1)
+            self.assertEqual(record.word, 'зебра')
+            self.assertEqual(record.word_en_id, 100)
+
+    def test_full_edit_requires_login_and_csrf(self) -> None:
+        self.seed_reference_records()
+        self.client.get('/admin/login')
+        path = '/admin/word-ru/edit?pk=1'
+        self.assertEqual(self.client.get(path).status_code, 303)
+        self.assertEqual(self.post(path, {'word': 'changed', 'word_en': '200'}).status_code, 303)
+        self.login()
+        self.assertEqual(self.client.post(path, data={'word': 'changed'}).status_code, 403)
+        with self.sessions() as session:
+            self.assertEqual(session.get(WordRu, 1).word, 'зебра')
 
     def test_enum_json_and_uuid_records_render_and_export(self) -> None:
         answer_id = UUID('abcdefab-0000-0000-0000-000000000042')
@@ -573,7 +715,7 @@ class AdminTest(unittest.TestCase):
                 response = self.client.get(f'/admin/{key}/list')
                 self.assertEqual(response.status_code, 200)
                 self.assertIn('data-sa-inline-edit', response.text)
-                self.assertNotIn('data-sa-name="edit"', response.text)
+                self.assertIn('data-sa-name="edit"', response.text)
                 response = self.client.get(
                     f'/admin/_api/{key}/inline-edit?pk={pk}&field=status',
                 )
@@ -671,7 +813,7 @@ class AdminTest(unittest.TestCase):
                         f'/admin/_api/{key}/inline-edit?pk={pk}&field={field}', {field: '99'},
                     )
                     self.assertEqual(response.status_code, 403)
-                self.assertEqual(self.client.get(f'/admin/{key}/edit?pk={pk}').status_code, 403)
+                self.assertEqual(self.client.get(f'/admin/{key}/edit?pk={pk}').status_code, 200)
         with self.sessions() as session:
             self.assertEqual(session.get(WordEn, 100).status, WordStatus.ALLOWED)
             self.assertEqual(session.get(LearnedWord, 1).status, LearnedWordStatus.NEW)
