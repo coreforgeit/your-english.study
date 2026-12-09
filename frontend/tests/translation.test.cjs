@@ -88,13 +88,77 @@ async function flush() {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
+test('opening or reopening translation shows the start dialog without requesting text', async (t) => {
+  let requests = 0;
+  const api = {
+    fetchTranslationText: async () => { requests++; return source; },
+    checkTranslationAnswer: async () => result,
+  };
+  const first = mountSession(t, api);
+  await flush();
+  assert.equal(requests, 0);
+  assert.equal(first.state.showStartDialog.value, true);
+  assert.equal(first.state.isLoading.value, false);
+  assert.equal(first.state.text.value, null);
+  await first.state.generateText();
+  assert.equal(requests, 1);
+  assert.equal(first.state.showStartDialog.value, false);
+  first.unmount();
+  const second = mountSession(t, api);
+  await flush();
+  assert.equal(requests, 1);
+  assert.equal(second.state.showStartDialog.value, true);
+  assert.equal(second.state.text.value, null);
+});
+
+test('starting translation hides the dialog, shows loading and prevents duplicate requests', async (t) => {
+  let requests = 0;
+  let resolveText;
+  const h = mountSession(t, {
+    fetchTranslationText: () => {
+      requests++;
+      return new Promise((resolve) => { resolveText = resolve; });
+    },
+    checkTranslationAnswer: async () => result,
+  });
+  const pending = h.state.generateText();
+  assert.equal(h.state.showStartDialog.value, false);
+  assert.equal(h.state.isLoading.value, true);
+  await h.state.generateText();
+  assert.equal(requests, 1);
+  resolveText(source);
+  await pending;
+  assert.equal(h.state.isLoading.value, false);
+  assert.equal(h.state.text.value.id, source.id);
+});
+
+test('failed first text request leaves a visible error and allows an explicit retry', async (t) => {
+  let attempts = 0;
+  const h = mountSession(t, {
+    fetchTranslationText: async () => {
+      if (++attempts === 1) throw new Error('network');
+      return source;
+    },
+    checkTranslationAnswer: async () => result,
+  });
+  await h.state.generateText();
+  assert.equal(h.state.showStartDialog.value, false);
+  assert.equal(h.state.isLoading.value, false);
+  assert.equal(h.state.text.value, null);
+  assert.ok(h.state.errorMessage.value);
+  await h.state.generateText();
+  assert.equal(attempts, 2);
+  assert.equal(h.state.errorMessage.value, null);
+  assert.equal(h.state.text.value.id, source.id);
+});
+
 test('voice answer shows checking state, retains source and displays backend result', async (t) => {
   let resolveAnswer;
   const h = mountSession(t, {
     fetchTranslationText: async () => source,
     checkTranslationAnswer: () => new Promise((resolve) => { resolveAnswer = resolve; }),
   });
-  await flush();
+  await h.state.generateText();
   await h.state.startRecording();
   h.state.finishRecording();
   assert.equal(h.state.isChecking.value, true);
@@ -116,7 +180,7 @@ test('failed check keeps audio for retry; new language clears the previous answe
       return result;
     },
   });
-  await flush();
+  await h.state.generateText();
   await h.state.startRecording();
   h.state.finishRecording();
   await flush();
@@ -140,7 +204,7 @@ test('leaving the page aborts the request and ignores a late check result', asyn
       return new Promise((resolve) => { resolveAnswer = resolve; });
     },
   });
-  await flush();
+  await h.state.generateText();
   await h.state.startRecording();
   h.state.finishRecording();
   h.unmount();
@@ -156,7 +220,7 @@ test('stop retains audio without submitting; the saved recording can be sent exp
     fetchTranslationText: async () => source,
     checkTranslationAnswer: async () => { checks++; return result; },
   });
-  await flush();
+  await h.state.generateText();
   await h.state.startRecording();
   h.state.stopRecording();
   await flush();
@@ -176,7 +240,7 @@ test('delete discards active or stopped audio and allows a fresh recording', asy
       fetchTranslationText: async () => source,
       checkTranslationAnswer: async () => { checks++; return result; },
     });
-    await flush();
+    await h.state.generateText();
     await h.state.startRecording();
     if (stopFirst) h.state.stopRecording();
     h.state.deleteRecording();
@@ -202,7 +266,7 @@ test('automatic stop still submits the recording', async (t) => {
     fetchTranslationText: async () => source,
     checkTranslationAnswer: async () => { checks++; return result; },
   });
-  await flush();
+  await h.state.generateText();
   await h.state.startRecording();
   h.stopAutomatically();
   await flush();
@@ -216,7 +280,7 @@ test('deleting audio is disabled while its check is in progress', async (t) => {
     fetchTranslationText: async () => source,
     checkTranslationAnswer: () => new Promise((resolve) => { resolveAnswer = resolve; }),
   });
-  await flush();
+  await h.state.generateText();
   await h.state.startRecording();
   h.state.finishRecording();
   const pendingAudio = h.state.recordedAudio.value;

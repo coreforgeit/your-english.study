@@ -2,9 +2,10 @@
 import { ArrowRight, ArrowRightLeft, Mic, RefreshCw, Send, Square, Trash2 } from '@lucide/vue';
 import AudioWaveform from '@/features/practice/components/AudioWaveform.vue';
 import { useTranslationSession } from '@/features/translation/composables/useTranslationSession';
+import StartDialog from '@/shared/components/StartDialog.vue';
 
 const {
-  sourceLanguage, text, answer, recordedAudio, isLoading, isChecking, isBusy, errorMessage,
+  showStartDialog, sourceLanguage, text, answer, recordedAudio, isLoading, isChecking, isBusy, errorMessage,
   isRecording, isStartingRecording, recordingAnalyser,
   generateText, startRecording, finishRecording, stopRecording, deleteRecording, submitRecording,
 } = useTranslationSession();
@@ -12,12 +13,20 @@ const {
 
 <template>
   <section class="translation-layout" aria-label="Перевод текста">
+    <StartDialog
+      v-if="showStartDialog"
+      id="translation"
+      title="Начнём переводить?"
+      description="Получите текст с подсказками и переведите его голосом."
+      button-label="Получить текст для перевода"
+      @start="generateText()"
+    />
     <header class="translation-heading">
       <h1>Перевод</h1>
       <p>Практика перевода голосом</p>
     </header>
 
-    <div class="translation-direction" role="group" aria-label="Направление перевода">
+    <div v-if="!showStartDialog" class="translation-direction" role="group" aria-label="Направление перевода">
       <button
         type="button"
         :class="{ active: sourceLanguage === 'ru' }"
@@ -108,7 +117,7 @@ const {
       </div>
     </template>
 
-    <footer class="translation-actions">
+    <footer v-if="!showStartDialog" class="translation-actions">
       <div v-if="!answer && text && !isLoading" class="translation-recording">
         <AudioWaveform v-if="isRecording" :analyser="recordingAnalyser" :is-recording="isRecording" />
         <p class="translation-recording-hint">

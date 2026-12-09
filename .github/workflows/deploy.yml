@@ -112,10 +112,44 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -p "${{ secrets.DEPLOY_PORT || '22' }}" "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
 
-      - name: Upload compose files
+      - name: Clean up old images and upload compose files
         shell: bash
         run: |
-          ssh -i ~/.ssh/deploy_key -p "${{ secrets.DEPLOY_PORT || '22' }}" "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" "mkdir -p '${{ secrets.DEPLOY_PATH }}/docker'"
+          ssh -i ~/.ssh/deploy_key -p "${{ secrets.DEPLOY_PORT || '22' }}" "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" 'bash -s' << 'EOF'
+          set -euo pipefail
+
+          echo "Removing unused project images older than 7 days"
+          cutoff="$(date -u -d '7 days ago' +%s)"
+          container_ids="$(docker container ls -aq)"
+          protected_images="$(printf '%s\n' "$container_ids" | xargs -r docker container inspect --format '{{.Image}}{{println}}{{.Config.Image}}')"
+
+          for new_image in '${{ needs.build-and-push.outputs.api_image }}' \
+                           '${{ needs.build-and-push.outputs.worker_image }}' \
+                           '${{ needs.build-and-push.outputs.bot_image }}' \
+                           '${{ needs.build-and-push.outputs.frontend_image }}'; do
+            repository="${new_image%:*}"
+            release_images="$(docker image ls --no-trunc --filter "reference=${repository}:*" --format '{{.Tag}} {{.ID}}')"
+
+            while read -r tag image_id; do
+              [[ "$tag" =~ ^[0-9a-f]{40}$ ]] || continue
+              image_ref="${repository}:${tag}"
+              [[ "$image_ref" != "$new_image" ]] || continue
+              if grep -Fxq -e "$image_id" -e "$image_ref" <<< "$protected_images"; then
+                continue
+              fi
+
+              created_at="$(docker image inspect --format '{{.Created}}' "$image_ref")"
+              created_timestamp="$(date -u -d "$created_at" +%s)"
+              if (( created_timestamp < cutoff )); then
+                if ! docker image rm "$image_ref"; then
+                  echo "::warning title=Image cleanup failed::Could not remove ${image_ref}. Deployment will continue."
+                fi
+              fi
+            done <<< "$release_images"
+          done
+
+          mkdir -p '${{ secrets.DEPLOY_PATH }}/docker'
+          EOF
           scp -i ~/.ssh/deploy_key -P "${{ secrets.DEPLOY_PORT || '22' }}" docker/docker-compose.prod.yml docker/Caddyfile "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:${{ secrets.DEPLOY_PATH }}/docker/"
 
       - name: Upload app environment

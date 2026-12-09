@@ -1,4 +1,4 @@
-import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, onUnmounted, ref, shallowRef } from 'vue';
 
 import {
   checkTranslationAnswer,
@@ -12,6 +12,7 @@ import { APP_LIMITS } from '@/shared/limits';
 import type { TranslationLanguage } from '@/shared/translation';
 
 export function useTranslationSession() {
+  const showStartDialog = ref(true);
   const sourceLanguage = ref<TranslationLanguage>('ru');
   const text = ref<TranslationText | null>(null);
   const answer = ref<TranslationAnswer | null>(null);
@@ -29,7 +30,8 @@ export function useTranslationSession() {
   let disposed = false;
 
   async function generateText(language = sourceLanguage.value) {
-    if (isBusy.value) return;
+    if (disposed || isBusy.value) return;
+    showStartDialog.value = false;
     isLoading.value = true;
     errorMessage.value = null;
     requestController = new AbortController();
@@ -108,14 +110,13 @@ export function useTranslationSession() {
     errorMessage.value = null;
   }
 
-  onMounted(() => { void generateText(); });
   onUnmounted(() => {
     disposed = true;
     requestController?.abort();
   });
 
   return {
-    sourceLanguage, text, answer, recordedAudio, isLoading, isChecking, isBusy, errorMessage,
+    showStartDialog, sourceLanguage, text, answer, recordedAudio, isLoading, isChecking, isBusy, errorMessage,
     isRecording: recorder.isRecording, isStartingRecording: recorder.isStartingRecording,
     recordingAnalyser: recorder.recordingAnalyser,
     generateText, startRecording, finishRecording, stopRecording, deleteRecording, submitRecording,
