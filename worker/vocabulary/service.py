@@ -17,6 +17,7 @@ from db.models import (
     WordRu,
 )
 from enums import TextModel, WordSource, WordStatus
+from worker.translation.audio import ensure_hint_audio as ensure_word_audio
 from worker.vocabulary.dictionary_api import get_dictionary_word_data
 
 
@@ -40,6 +41,7 @@ class VocabularyReviewService:
         word: WordEn = await self.session.scalar(
             select(WordEn)
             .where(WordEn.id == word_id)
+            .with_for_update()
             .options(selectinload(WordEn.translations)),
         )
 
@@ -76,8 +78,11 @@ class VocabularyReviewService:
         word.status = self._status_from_review(review)
         await self.session.flush()
 
-        logger.info(f'Проверка слова завершена: word_id={word_id} статус={word.status.value}')
+        # В переводе озвучка сохраняется отдельным этапом после проверки.
+        if use_dictionary_audio:
+            await self._fill_missing_audio(word)
 
+        logger.info(f'Проверка слова завершена: word_id={word_id} статус={word.status.value}')
 
         for synonym in _unique_synonyms(review.synonyms):
             await self._add_english_word(
@@ -128,6 +133,7 @@ class VocabularyReviewService:
         logger.info(f'existing_word: {existing_word}')
 
         if existing_word is not None:
+            await self._fill_missing_audio(existing_word)
             if synonym_of is not None:
                 await self._ensure_synonym_relation(synonym_of, existing_word)
             return existing_word
@@ -163,6 +169,7 @@ class VocabularyReviewService:
         )
         self.session.add(created_word)
         await self.session.flush()
+        await self._fill_missing_audio(created_word)
 
         if synonym_of is not None:
             await self._ensure_synonym_relation(synonym_of, created_word)
@@ -178,7 +185,7 @@ class VocabularyReviewService:
         return created_word
 
     async def _fill_dictionary_data(self, word: WordEn) -> None:
-        if word.audio_url:
+        if word.audio_url and word.audio_url.strip():
             return
 
         dictionary_data = await get_dictionary_word_data(word.word)
@@ -186,6 +193,15 @@ class VocabularyReviewService:
             word.audio_url = dictionary_data.audio_url
         if not word.pronunciation and dictionary_data.pronunciation:
             word.pronunciation = dictionary_data.pronunciation
+
+    async def _fill_missing_audio(self, word: WordEn) -> None:
+        if not word.is_reviewed or word.status != WordStatus.ALLOWED:
+            return
+        if word.audio_url and word.audio_url.strip():
+            return
+
+        await ensure_word_audio(word)
+        logger.info(f'Озвучка слова создана через OpenAI: word_id={word.id}')
 
     async def _get_word_by_id(self, word_id: int | None) -> WordEn | None:
         if word_id is None:

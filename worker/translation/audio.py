@@ -11,6 +11,15 @@ from db.models import WordEn
 from enums import SpeechModel, SpeechVoice
 
 
+ENGLISH_TEACHER_SPEECH_PROMPT = (
+    'Speak only in English, like a calm, patient English teacher demonstrating '
+    'pronunciation to learners of English as a foreign language. '
+    'Use clear, natural English pronunciation, accurate word stress and gentle intonation. '
+    'Speak slightly slower than normal conversation, with natural pauses between words, '
+    'without exaggerated syllable-by-syllable speech or a theatrical delivery.'
+)
+
+
 def _audio_client() -> BaseClient:
     access_key = settings.s3_access_key_id.get_secret_value()
     secret_key = settings.s3_secret_access_key.get_secret_value()
@@ -60,8 +69,9 @@ async def ensure_hint_audio(word: WordEn) -> None:
     if not await asyncio.to_thread(_audio_exists, key):
         content = await TextToSpeechService().synthesize(
             word.word,
-            model=SpeechModel.GPT_4O_MINI_TTS,
-            voice=SpeechVoice.ALLOY,
+            model=SpeechModel.GPT_REALTIME_2_1_MINI,
+            voice=SpeechVoice.MARIN,
+            prompt=ENGLISH_TEACHER_SPEECH_PROMPT,
         )
         if not content:
             raise ValueError('Speech generation returned an empty MP3')

@@ -2,7 +2,7 @@ from enum import StrEnum
 
 
 class SpeechVoice(StrEnum):
-    """Встроенные голоса OpenAI Speech API."""
+    """Встроенные голоса OpenAI для озвучки."""
 
     ALLOY = 'alloy'
     ASH = 'ash'
@@ -22,15 +22,23 @@ class SpeechVoice(StrEnum):
 class SpeechModel(StrEnum):
     """Модели OpenAI для преобразования текста в речь."""
 
+    GPT_REALTIME_2_1_MINI = 'gpt-realtime-2.1-mini'
     GPT_4O_MINI_TTS = 'gpt-4o-mini-tts'
     TTS_1 = 'tts-1'
     TTS_1_HD = 'tts-1-hd'
 
     @property
     def supports_instructions(self) -> bool:
-        return self is SpeechModel.GPT_4O_MINI_TTS
+        return self in {SpeechModel.GPT_REALTIME_2_1_MINI, SpeechModel.GPT_4O_MINI_TTS}
 
     def supports_voice(self, voice: SpeechVoice) -> bool:
+        if self is SpeechModel.GPT_REALTIME_2_1_MINI:
+            return voice in {
+                SpeechVoice.ALLOY, SpeechVoice.ASH, SpeechVoice.BALLAD,
+                SpeechVoice.CORAL, SpeechVoice.ECHO, SpeechVoice.SAGE,
+                SpeechVoice.SHIMMER, SpeechVoice.VERSE, SpeechVoice.MARIN,
+                SpeechVoice.CEDAR,
+            }
         if self is SpeechModel.GPT_4O_MINI_TTS:
             return True
 

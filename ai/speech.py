@@ -4,6 +4,7 @@ from openai import AsyncOpenAI, OpenAIError
 
 from ai.client import get_openai_client
 from ai.errors import SpeechGenerationError
+from ai.realtime_speech import synthesize_realtime_speech
 from enums import SpeechModel, SpeechVoice
 
 
@@ -36,6 +37,10 @@ class TextToSpeechService:
             )
 
         try:
+            if model is SpeechModel.GPT_REALTIME_2_1_MINI:
+                return await synthesize_realtime_speech(
+                    client=self.client, text=text, model=model, voice=voice, prompt=prompt,
+                )
             if prompt:
                 response = await self.client.audio.speech.create(
                     input=text,

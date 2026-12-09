@@ -11,7 +11,7 @@ from db.models import WordEn, WordRu
 from enums import SpeechModel, SpeechVoice, WordStatus
 from services.translation_text import TranslationHint
 from task_queue.contracts import TranslationTextViewedTask
-from worker.translation.audio import _audio_exists, ensure_hint_audio
+from worker.translation.audio import ENGLISH_TEACHER_SPEECH_PROMPT, _audio_exists, ensure_hint_audio
 from worker.translation.service import TranslationProcessingService
 from worker.translation.tasks import record_translation_text_view
 
@@ -290,7 +290,8 @@ class TranslationAudioTest(unittest.IsolatedAsyncioTestCase):
         ):
             await ensure_hint_audio(word)
         speech.assert_awaited_once_with(
-            'battery', model=SpeechModel.GPT_4O_MINI_TTS, voice=SpeechVoice.ALLOY,
+            'battery', model=SpeechModel.GPT_REALTIME_2_1_MINI, voice=SpeechVoice.MARIN,
+            prompt=ENGLISH_TEACHER_SPEECH_PROMPT,
         )
         upload.assert_called_once_with('words/en/9.mp3', b'mp3')
         self.assertEqual(word.audio_url, 'words/en/9.mp3')
@@ -305,7 +306,8 @@ class TranslationAudioTest(unittest.IsolatedAsyncioTestCase):
         ):
             await ensure_hint_audio(word)
         speech.assert_awaited_once_with(
-            'battery', model=SpeechModel.GPT_4O_MINI_TTS, voice=SpeechVoice.ALLOY,
+            'battery', model=SpeechModel.GPT_REALTIME_2_1_MINI, voice=SpeechVoice.MARIN,
+            prompt=ENGLISH_TEACHER_SPEECH_PROMPT,
         )
         upload.assert_called_once_with('words/en/9.mp3', b'mp3')
         self.assertEqual(word.audio_url, 'words/en/9.mp3')
