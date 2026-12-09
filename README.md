@@ -136,6 +136,15 @@ shown distinct topics, across sessions and languages. It reuses unseen texts at 
 exact level, source language, and selected topic. Otherwise, the API
 generates and saves a new text. Redis claims prevent
 repeat delivery while the worker records the view (claims expire after seven days).
+For users with saved translation errors, each request randomly chooses one of their
+five most frequent error types and generates a fresh text that practises the relevant
+rule. The source text remains correct; the prompt asks for natural opportunities to
+apply the rule during translation at the user's level. Stored texts have no rule
+metadata, so they are reused only when no practice error is selected.
+The top-five list is cached in Redis per user and session for the session's one-hour
+inactivity timeout, refreshed when read. A new session loads a fresh list; an empty
+history is not cached, allowing the first saved mistakes to be used immediately.
+The public request/response format is unchanged, and no database migration is needed.
 The worker reviews hint words first, obtains verified IPA and synonyms, and generates
 MP3 audio with OpenAI (`gpt-4o-mini-tts`, voice `alloy`). Audio is uploaded to S3/R2
 under `words/en/{word_id}.mp3`; existing OpenAI uploads are reused. Only then is the

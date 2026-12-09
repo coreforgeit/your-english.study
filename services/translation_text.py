@@ -2,6 +2,21 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from enums import TranslationErrorType
+
+
+class TranslationPracticeErrors(BaseModel):
+    model_config = ConfigDict(extra='forbid', hide_input_in_errors=True)
+
+    error_types: list[TranslationErrorType] = Field(min_length=1, max_length=5)
+
+    @field_validator('error_types')
+    @classmethod
+    def require_unique_errors(cls, value: list[TranslationErrorType]) -> list[TranslationErrorType]:
+        if len(set(value)) != len(value):
+            raise ValueError('Practice error types must be unique')
+        return value
+
 
 class TranslationHint(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)

@@ -181,6 +181,7 @@ async def get_translation_text(
             user_id=current_user.id,
             language_level_grade=current_user.language_level,
             language=payload.language,
+            session_id=current_user.session_id,
         )
     except TranslationLevelNotFoundError as exc:
         raise HTTPException(

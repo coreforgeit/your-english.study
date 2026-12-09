@@ -57,6 +57,7 @@ class TranslationTopicsIntegrationTest(unittest.IsolatedAsyncioTestCase):
         async with self.sessions() as session:
             await TranslationService(session, self.redis).get_text_for_user(
                 user_id=self.user_id, language_level_grade=1, language=AnswerLanguage.RU,
+                session_id=self.schema,
             )
             await session.commit()
 

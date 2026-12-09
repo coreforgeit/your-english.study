@@ -30,6 +30,15 @@ CEFR level. For a Russian source, match the vocabulary and grammar needed for it
 translation to that level. For an English source, match the source vocabulary and grammar
 to that level. The text must be about the supplied topic. Keep the entire text focused on
 that topic, using a neutral everyday situation, and vary the details between exercises.
+If target_error_type is supplied, it names a frequent type of mistake made by this learner.
+Design the text to practise that rule or skill: include two or three natural opportunities
+to apply it correctly while translating. For a Russian source, choose situations and wording
+whose natural English translation uses the relevant rule. For an English source, include
+correct instances of that rule for the learner to understand and translate into Russian.
+The source text itself must be correct: never insert deliberate mistakes. Keep the exercise
+within the supplied CEFR level and topic, using the simplest suitable constructions. Do not
+mention the error type, the learner's mistakes, or these practice instructions in the output.
+If target_error_type is null, create a normal exercise with varied vocabulary and grammar.
 For A1 use 3-4 simple sentences (25-45 words); for A2 use 4-5 sentences (40-65 words);
 for B1 use 5-6 sentences (60-90 words); for B2 use 6-7 sentences (80-120 words);
 for C1 and C2 use 7-9 sentences (100-160 words) with appropriately richer grammar and vocabulary.

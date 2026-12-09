@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from ai.translation_text import generate_translation_text
+from api.services.translation_practice_errors import TranslationPracticeErrorService
 from api.services.user_settings import UserSettingsService
 from db.models import LanguageLevel, TranslationText, TranslationTextView, TranslationTopic, User
 from enums import AnswerLanguage, RedisKey
@@ -59,6 +60,7 @@ class TranslationService:
         user_id: int,
         language_level_grade: int | None,
         language: AnswerLanguage,
+        session_id: str,
     ) -> TranslationText:
         # Serialize requests for one user until the router commits the chosen text.
         await self.session.execute(
@@ -70,6 +72,9 @@ class TranslationService:
             language_level_grade=language_level_grade,
         )
         topic = await self._select_topic(user_id)
+        target_error = await TranslationPracticeErrorService(self.session, self.redis).choose_for_user(
+            user_id=user_id, session_id=session_id,
+        )
 
         viewed = sa.select(TranslationTextView.text_id).where(
             TranslationTextView.user_id == user_id,
@@ -86,13 +91,17 @@ class TranslationService:
             .order_by(sa.func.random())
             .limit(1)
         )
-        while (text := await self.session.scalar(statement)) is not None:
+        # Stored texts have no practice-rule metadata. Generate a targeted text
+        # when needed instead of returning one that may not train the chosen rule.
+        while target_error is None and (text := await self.session.scalar(statement)) is not None:
             if await self._claim_and_remember(user_id, text):
                 return text
             # Another request has already returned it while its view is still queued.
             statement = statement.where(TranslationText.id != text.id)
 
-        content = await generate_translation_text(level=level.name, language=language, topic=topic.name)
+        content = await generate_translation_text(
+            level=level.name, language=language, topic=topic.name, target_error_type=target_error,
+        )
         # Validate the AI result again at the persistence boundary.
         content = TranslationTextContent.model_validate(content)
         text = TranslationText(
