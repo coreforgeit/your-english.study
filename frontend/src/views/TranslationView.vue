@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ArrowRight, ArrowRightLeft, Mic, RefreshCw, Send, Square, Trash2 } from '@lucide/vue';
+import { computed, ref, watch } from 'vue';
 import AudioWaveform from '@/features/practice/components/AudioWaveform.vue';
 import { useTranslationSession } from '@/features/translation/composables/useTranslationSession';
 import StartDialog from '@/shared/components/StartDialog.vue';
@@ -9,10 +10,28 @@ const {
   isRecording, isStartingRecording, recordingAnalyser,
   generateText, startRecording, finishRecording, stopRecording, deleteRecording, submitRecording,
 } = useTranslationSession();
+
+const showRecordingPanel = computed(() => !showStartDialog.value && !!text.value && !answer.value && !isLoading.value);
+const recordingPanel = ref<HTMLElement | null>(null);
+const recordingPanelHeight = ref(180);
+
+watch(recordingPanel, (panel, _previous, onCleanup) => {
+  if (!panel) return;
+  const updateHeight = () => { recordingPanelHeight.value = panel.getBoundingClientRect().height; };
+  const observer = new ResizeObserver(updateHeight);
+  observer.observe(panel);
+  updateHeight();
+  onCleanup(() => observer.disconnect());
+}, { flush: 'post' });
 </script>
 
 <template>
-  <section class="translation-layout" aria-label="Перевод текста">
+  <section
+    class="translation-layout"
+    :class="{ 'has-recording-panel': showRecordingPanel }"
+    :style="{ '--translation-panel-height': `${recordingPanelHeight}px` }"
+    aria-label="Перевод текста"
+  >
     <StartDialog
       v-if="showStartDialog"
       id="translation"
@@ -118,31 +137,47 @@ const {
     </template>
 
     <footer v-if="!showStartDialog" class="translation-actions">
-      <div v-if="!answer && text && !isLoading" class="translation-recording">
-        <AudioWaveform v-if="isRecording" :analyser="recordingAnalyser" :is-recording="isRecording" />
-        <p class="translation-recording-hint">
+      <section
+        v-if="showRecordingPanel"
+        ref="recordingPanel"
+        class="translation-recording"
+        aria-label="Панель записи перевода"
+        :aria-busy="isChecking"
+      >
+        <AudioWaveform :key="isRecording ? 'recording' : 'idle'" :analyser="recordingAnalyser" :is-recording="isRecording" />
+        <p class="translation-recording-hint" role="status">
           {{ isRecording
-            ? 'Записываем. Можно остановить запись, удалить её или отправить. После 20 секунд тишины запись отправится автоматически.'
-            : recordedAudio
-              ? 'Запись готова. Отправьте её на проверку или удалите, чтобы записать заново.'
-              : 'Переведите текст голосом. Запись отправится после 20 секунд тишины.' }}
+            ? 'Идёт запись · автоотправка после 20 с тишины'
+            : isChecking ? 'Проверяем перевод…'
+              : isStartingRecording ? 'Включаем микрофон…'
+                : recordedAudio ? 'Запись готова к отправке' : 'Переведите текст голосом' }}
         </p>
-        <button v-if="isRecording" type="button" class="translation-button translation-secondary" @click="stopRecording">
-          <Square :size="20" /> Остановить запись
-        </button>
-        <button v-if="isRecording" type="button" class="translation-button translation-primary" @click="finishRecording">
-          <Send :size="20" /> Отправить запись
-        </button>
-        <button v-else type="button" class="translation-button translation-microphone" :disabled="isBusy" @click="startRecording">
-          <Mic :size="20" /> {{ isStartingRecording ? 'Включаем микрофон…' : recordedAudio ? 'Записать заново' : 'Записать перевод' }}
-        </button>
-        <button v-if="recordedAudio && !isChecking" type="button" class="translation-button translation-primary" :disabled="isBusy" @click="submitRecording">
-          <Send :size="18" /> Отправить запись
-        </button>
-        <button v-if="isRecording || recordedAudio" type="button" class="translation-button translation-secondary" :disabled="isChecking" @click="deleteRecording">
-          <Trash2 :size="18" /> Удалить запись
-        </button>
-      </div>
+        <div class="translation-recording-controls" role="group" aria-label="Управление записью">
+          <button
+            type="button" class="translation-button translation-microphone" :disabled="isBusy"
+            :aria-label="recordedAudio ? 'Записать перевод заново' : 'Записать перевод'" @click="startRecording"
+          >
+            <Mic :size="20" /> {{ recordedAudio ? 'Заново' : 'Запись' }}
+          </button>
+          <button type="button" class="translation-button translation-secondary" :disabled="!isRecording" @click="stopRecording">
+            <Square :size="20" /> Стоп
+          </button>
+          <button
+            type="button" class="translation-button translation-primary"
+            :disabled="!isRecording && (!recordedAudio || isBusy)"
+            @click="isRecording ? finishRecording() : submitRecording()"
+          >
+            <Send :size="20" /> Отправить
+          </button>
+          <button
+            type="button" class="translation-button translation-secondary translation-delete-recording"
+            :disabled="(!isRecording && !recordedAudio) || isChecking || isStartingRecording"
+            aria-label="Удалить запись" title="Удалить запись" @click="deleteRecording"
+          >
+            <Trash2 :size="20" />
+          </button>
+        </div>
+      </section>
       <button type="button" class="translation-button translation-secondary" :disabled="isBusy" @click="generateText()">
         <RefreshCw :size="18" /> {{ text ? 'Создать другой текст' : 'Получить текст' }}
       </button>
@@ -156,6 +191,9 @@ const {
   gap: 16px;
   padding-top: 12px;
   padding-bottom: 12px;
+}
+.translation-layout.has-recording-panel {
+  padding-bottom: calc(var(--translation-panel-height) + 12px);
 }
 .translation-heading {
   padding-right: 44px;
@@ -275,6 +313,35 @@ const {
   gap: 12px;
   min-width: 0;
 }
+.translation-recording {
+  position: fixed;
+  z-index: 25;
+  bottom: calc(var(--bottom-navigation-height) + env(safe-area-inset-bottom));
+  left: 50%;
+  width: min(100%, 720px);
+  gap: 6px;
+  padding: 10px max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left));
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: 0 -6px 18px var(--color-shadow-soft);
+  transform: translateX(-50%);
+}
+.translation-recording-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 44px;
+  gap: 6px;
+}
+.translation-recording-controls .translation-button {
+  flex-direction: column;
+  min-width: 0;
+  min-height: 56px;
+  gap: 4px;
+  padding: 6px 4px;
+  font-size: 12px;
+}
+.translation-recording-controls .translation-delete-recording {
+  padding: 6px;
+}
 .translation-correct {
   border-color: var(--color-success-strong);
   background: var(--color-success-soft);
@@ -371,7 +438,12 @@ button:disabled {
   position: static;
   width: 100%;
   min-width: 0;
+  min-height: 40px;
+  padding: 4px 8px;
   box-shadow: none;
+}
+.translation-recording :deep(.audio-waveform-canvas) {
+  height: 28px;
 }
 .translation-status {
   display: grid;

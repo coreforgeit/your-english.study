@@ -10,11 +10,13 @@ import { getApiErrorMessage } from '@/shared/api/client';
 import { useAudioRecorder } from '@/shared/audio/useAudioRecorder';
 import { APP_LIMITS } from '@/shared/limits';
 import type { TranslationLanguage } from '@/shared/translation';
+import { useScreenWakeLock } from '@/shared/useScreenWakeLock';
 
 export function useTranslationSession() {
   const showStartDialog = ref(true);
   const sourceLanguage = ref<TranslationLanguage>('ru');
   const text = ref<TranslationText | null>(null);
+  useScreenWakeLock(() => text.value !== null);
   const answer = ref<TranslationAnswer | null>(null);
   const recordedAudio = shallowRef<Blob | null>(null);
   const isLoading = ref(false);
