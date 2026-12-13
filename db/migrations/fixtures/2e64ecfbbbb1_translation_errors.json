@@ -1,0 +1,926 @@
+{
+  "types": [
+    {
+      "id": "G01",
+      "error_type": "Артикли",
+      "description": "употребление артиклей a, an и the"
+    },
+    {
+      "id": "G02",
+      "error_type": "Предлоги",
+      "description": "выбор предлогов в английских фразах"
+    },
+    {
+      "id": "G03",
+      "error_type": "Глагол to be",
+      "description": "формы глагола to be в настоящем и прошедшем времени"
+    },
+    {
+      "id": "G04",
+      "error_type": "Согласование подлежащего и сказуемого",
+      "description": "согласование глагола с подлежащим"
+    },
+    {
+      "id": "G05",
+      "error_type": "Множественное число",
+      "description": "множественное число существительных"
+    },
+    {
+      "id": "G06",
+      "error_type": "Исчисляемость существительных",
+      "description": "выражение количества с разными существительными"
+    },
+    {
+      "id": "G07",
+      "error_type": "Местоимения",
+      "description": "выбор личных и возвратных местоимений"
+    },
+    {
+      "id": "G08",
+      "error_type": "Притяжательные формы",
+      "description": "выражение принадлежности"
+    },
+    {
+      "id": "G09",
+      "error_type": "Модальные глаголы",
+      "description": "употребление can, should, must и других модальных глаголов"
+    },
+    {
+      "id": "G10",
+      "error_type": "Герундий и инфинитив",
+      "description": "выбор между формой на -ing и инфинитивом с to"
+    },
+    {
+      "id": "G11",
+      "error_type": "Степени сравнения",
+      "description": "сравнение предметов и признаков"
+    },
+    {
+      "id": "G12",
+      "error_type": "Неправильные глаголы",
+      "description": "вторую и третью формы неправильных глаголов"
+    },
+    {
+      "id": "G13",
+      "error_type": "Прилагательные и наречия",
+      "description": "выбор между прилагательным и наречием"
+    },
+    {
+      "id": "G14",
+      "error_type": "Страдательный залог",
+      "description": "страдательный залог"
+    },
+    {
+      "id": "T01",
+      "error_type": "Present Simple",
+      "description": "Present Simple для привычек, фактов и расписаний"
+    },
+    {
+      "id": "T02",
+      "error_type": "Past Simple",
+      "description": "Past Simple для завершённых событий в прошлом"
+    },
+    {
+      "id": "T03",
+      "error_type": "Будущее время и планы",
+      "description": "способы говорить о будущем и планах"
+    },
+    {
+      "id": "T04",
+      "error_type": "Continuous",
+      "description": "формы Continuous для действий в процессе"
+    },
+    {
+      "id": "T05",
+      "error_type": "Perfect",
+      "description": "формы Perfect для связи событий с определённым моментом"
+    },
+    {
+      "id": "T06",
+      "error_type": "Согласование и последовательность времён",
+      "description": "выбор времени при пересказе чужих слов"
+    },
+    {
+      "id": "S01",
+      "error_type": "Порядок слов",
+      "description": "порядок слов в английском предложении"
+    },
+    {
+      "id": "S02",
+      "error_type": "Вопросительные предложения",
+      "description": "порядок слов и вспомогательные глаголы в вопросах"
+    },
+    {
+      "id": "S03",
+      "error_type": "Отрицательные предложения",
+      "description": "отрицание в английском предложении"
+    },
+    {
+      "id": "S04",
+      "error_type": "Обязательные элементы предложения",
+      "description": "подлежащее и другие обязательные части предложения"
+    },
+    {
+      "id": "S05",
+      "error_type": "Условные предложения",
+      "description": "условные предложения с if"
+    },
+    {
+      "id": "V01",
+      "error_type": "Неправильный выбор слова",
+      "description": "выбор слова по смыслу и ситуации"
+    },
+    {
+      "id": "V02",
+      "error_type": "Сочетаемость слов",
+      "description": "естественные сочетания английских слов"
+    },
+    {
+      "id": "V03",
+      "error_type": "Буквальный перевод с русского",
+      "description": "перевод русских выражений по смыслу"
+    },
+    {
+      "id": "V04",
+      "error_type": "Фразовые глаголы",
+      "description": "значение фразовых глаголов и место дополнения"
+    },
+    {
+      "id": "V05",
+      "error_type": "Словообразование и формы слов",
+      "description": "выбор формы слова по его роли в предложении"
+    },
+    {
+      "id": "M01",
+      "error_type": "Искажение смысла",
+      "description": "точную передачу смысла исходной фразы"
+    },
+    {
+      "id": "M02",
+      "error_type": "Пропуск значимой информации",
+      "description": "передачу всех важных деталей при переводе"
+    },
+    {
+      "id": "M03",
+      "error_type": "Добавление отсутствующей информации",
+      "description": "передачу смысла без добавления лишних деталей"
+    }
+  ],
+  "hints": [
+    {
+      "error_id": "G01",
+      "hint": "<strong>A / an — неопределённый артикль</strong><br>Один из многих или любой. Для исчисляемых существительных в единственном числе.<br><em>I need a pen. She’s an engineer.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G01",
+      "hint": "<strong>The — определённый артикль</strong><br>Собеседник понимает, о чём речь, из ситуации или прошлого упоминания.<br><em>I bought a pen. The pen was £2.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G01",
+      "hint": "<strong>Без артикля — в целом</strong><br>Для множественного числа и неисчисляемых слов, когда говорим о них вообще.<br><em>Dogs need exercise. I love coffee.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G01",
+      "hint": "<strong>A или an?</strong><br>Выбирайте по первому звуку следующего слова. Перед согласным — a, перед гласным — an.<br><em>a university · an hour · an old car</em>",
+      "order": 4
+    },
+    {
+      "error_id": "G01",
+      "hint": "<strong>Уже есть my, this или some?</strong><br>Перед ними артикль не нужен.<br><em>my phone · this office · some water</em>",
+      "order": 5
+    },
+    {
+      "error_id": "G02",
+      "hint": "<strong>Время — at, on, in</strong><br>At — точное время, on — день или дата, in — месяц, год или часть дня.<br><em>at six · on Friday · in May · in the morning</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G02",
+      "hint": "<strong>Без предлога времени</strong><br>Перед last, next, this и every в ответе на «когда?» предлог обычно не нужен.<br><em>last week · next Monday · this year</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G02",
+      "hint": "<strong>Место — at, on, in</strong><br>At — точка или место встречи, on — на поверхности, in — внутри.<br><em>at the door · on the desk · in my bag</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G02",
+      "hint": "<strong>Куда? Откуда?</strong><br>To — к месту назначения, from — из него. С go home предлог не нужен.<br><em>go to work · come from work · go home</em>",
+      "order": 4
+    },
+    {
+      "error_id": "G02",
+      "hint": "<strong>Глагол с предлогом</strong><br>Вспомните всю связку. Предлог может отличаться от русского или появиться только в английском.<br><em>look at · listen to · depend on</em>",
+      "order": 5
+    },
+    {
+      "error_id": "G03",
+      "hint": "<strong>Кто? Какой? Где?</strong><br>В настоящем времени в английской фразе нужна связка, даже если по-русски её нет.<br><em>I’m a doctor. She’s busy. We’re here.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G03",
+      "hint": "<strong>Настоящее время</strong><br>I → am · he, she, it → is · you, we, they → are<br><em>I am ready. The train is late. You are right.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G03",
+      "hint": "<strong>Прошедшее время</strong><br>I, he, she, it → was · you, we, they → were<br><em>I was at home. They were at work.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G03",
+      "hint": "<strong>Вопрос и отрицание</strong><br>Для вопроса вынесите be перед подлежащим. Для отрицания добавьте not после be.<br><em>Is she here? She isn’t here.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "G03",
+      "hint": "<strong>Когда be лишний</strong><br>В Present Simple у обычного глагола уже есть своё значение действия или состояния.<br><em>I work here. I agree.</em>",
+      "order": 5
+    },
+    {
+      "error_id": "G04",
+      "hint": "<strong>He, she, it в Present Simple</strong><br>В утверждении добавьте к обычному глаголу -s или -es.<br><em>My sister works here. The bus goes past my house.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G04",
+      "hint": "<strong>Один человек или несколько?</strong><br>Согласуйте глагол с главным словом подлежащего.<br><em>The price of the tickets is high. The tickets are expensive.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G04",
+      "hint": "<strong>Have, do и be</strong><br>В настоящем времени с he, she, it нужны has, does и is.<br><em>He has a car. She does yoga. It is cold.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G04",
+      "hint": "<strong>Уже есть does?</strong><br>Окончание больше не нужно. После does или doesn’t идёт начальная форма глагола.<br><em>Does he work? He doesn’t work.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "G05",
+      "hint": "<strong>Обычно добавляем -s</strong><br>После -s, -ss, -sh, -ch со звуком «ч», -x обычно добавляем -es.<br><em>book → books · box → boxes · watch → watches</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G05",
+      "hint": "<strong>Слово на -y</strong><br>После согласной замените -y на -ies. После гласной просто добавьте -s.<br><em>city → cities · day → days</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G05",
+      "hint": "<strong>Особые формы</strong><br>У некоторых слов меняется основа или всё слово.<br><em>person → people · child → children · man → men · foot → feet</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G05",
+      "hint": "<strong>Форма не меняется</strong><br>У некоторых слов единственное и множественное число совпадают.<br><em>one sheep → two sheep · one series → two series</em>",
+      "order": 4
+    },
+    {
+      "error_id": "G06",
+      "hint": "<strong>Можно посчитать поштучно?</strong><br>С исчисляемыми ставим числа. Для точного количества вещества назовите меру.<br><em>two chairs · two litres of milk</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G06",
+      "hint": "<strong>How many или how much?</strong><br>How many — со множественным числом, how much — с неисчисляемым словом.<br><em>How many bags? How much luggage?</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G06",
+      "hint": "<strong>Совет, новость, информация</strong><br>Advice, news и information обычно неисчисляемые. Для одной единицы подходит a piece of.<br><em>a piece of advice · some news</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G06",
+      "hint": "<strong>Немного — a few или a little?</strong><br>A few — с исчисляемыми во множественном числе. A little — с неисчисляемыми.<br><em>a few minutes · a little time</em>",
+      "order": 4
+    },
+    {
+      "error_id": "G07",
+      "hint": "<strong>Кто выполняет действие?</strong><br>В полном утверждении обычно нужно подлежащее. Восстановите его по контексту.<br><em>She called. We answered.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G07",
+      "hint": "<strong>Кого? Кому? С кем?</strong><br>После глагола в роли дополнения и после предлога нужны me, you, him, her, it, us, them.<br><em>Call me. I spoke to him.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G07",
+      "hint": "<strong>Действие направлено на себя</strong><br>Если подлежащее и дополнение называют одного человека, вспомните myself, yourself, herself.<br><em>She saw herself in the mirror.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G08",
+      "hint": "<strong>Чья вещь?</strong><br>После имени или существительного в единственном числе добавьте ’s.<br><em>Anna’s phone · my friend’s car</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G08",
+      "hint": "<strong>Несколько владельцев</strong><br>Во множественном числе после -s ставим апостроф, в остальных случаях — ’s.<br><em>my parents’ house · children’s books</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G08",
+      "hint": "<strong>Перед названием вещи</strong><br>Выберите my, your, his, her, its, our или their. Артикль уже не нужен.<br><em>our office · their keys · its name</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G08",
+      "hint": "<strong>Вместо названия вещи</strong><br>Если предмет уже понятен, используйте mine, yours, his, hers, ours или theirs.<br><em>Is this your bag? Yes, it’s mine.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "G09",
+      "hint": "<strong>После can, should, must</strong><br>Используйте глагол без to и без окончания -s.<br><em>She can swim. He should rest. We must go.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G09",
+      "hint": "<strong>Вопрос и отрицание</strong><br>В вопросе модальный глагол стоит перед подлежащим. В отрицании после него идёт not.<br><em>Can I pay here? You can’t park here.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G09",
+      "hint": "<strong>Совет или необходимость?</strong><br>Should — стоит сделать. Must или have to — нужно, необходимо.<br><em>You should rest. I have to leave now.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G09",
+      "hint": "<strong>Запрет или отсутствие обязанности?</strong><br>Mustn’t — нельзя. Don’t have to — необязательно.<br><em>You mustn’t enter. You don’t have to wait.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "G09",
+      "hint": "<strong>Возможно, но не точно</strong><br>May, might и could помогают выразить предположение.<br><em>It might rain. She may be busy.</em>",
+      "order": 5
+    },
+    {
+      "error_id": "G10",
+      "hint": "<strong>Цель — «чтобы сделать»</strong><br>Если один и тот же человек совершает действие и преследует цель, подходит to + глагол.<br><em>I went out to buy bread.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G10",
+      "hint": "<strong>После want, decide, hope</strong><br>Для следующего действия того же человека используйте to + глагол.<br><em>I want to go. We decided to wait.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G10",
+      "hint": "<strong>После enjoy, avoid, finish</strong><br>Следующий глагол принимает форму на -ing.<br><em>I enjoy reading. She finished packing.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G10",
+      "hint": "<strong>После предлога</strong><br>Если за предлогом идёт глагол, используйте форму на -ing.<br><em>Thanks for helping. I’m good at cooking.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "G10",
+      "hint": "<strong>Stop — два значения</strong><br>Stop doing — перестать что-то делать. Stop to do — остановиться, чтобы сделать другое.<br><em>I stopped running. I stopped to rest.</em>",
+      "order": 5
+    },
+    {
+      "error_id": "G11",
+      "hint": "<strong>Короткие прилагательные</strong><br>Обычно добавляем -er для сравнения двух и -est для высшей степени.<br><em>cheap → cheaper → the cheapest</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G11",
+      "hint": "<strong>Длинные прилагательные</strong><br>Обычно ставим more или the most. Окончания -er и -est при этом не нужны.<br><em>more expensive · the most expensive</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G11",
+      "hint": "<strong>Особые формы</strong><br>Вспомните цепочки для good и bad.<br><em>good → better → the best · bad → worse → the worst</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G11",
+      "hint": "<strong>Чем или такой же?</strong><br>После сравнительной степени — than. Для равенства — as + признак + as.<br><em>older than me · as tall as me</em>",
+      "order": 4
+    },
+    {
+      "error_id": "G12",
+      "hint": "<strong>Прошлое — вторая форма</strong><br>В утвердительном предложении в Past Simple нужна вторая форма.<br><em>go → went · buy → bought · see → saw</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G12",
+      "hint": "<strong>После did и didn’t</strong><br>Прошедшее время уже показано. Верните глагол в начальную форму.<br><em>Did you go? I didn’t buy it.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G12",
+      "hint": "<strong>Perfect — третья форма</strong><br>После have, has или had в Perfect нужна третья форма.<br><em>I’ve seen it. She’s gone home. We had eaten.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G12",
+      "hint": "<strong>Проверьте, совпадают ли формы</strong><br>У одних глаголов последние две формы одинаковые, у других различаются.<br><em>buy → bought → bought · take → took → taken</em>",
+      "order": 4
+    },
+    {
+      "error_id": "G13",
+      "hint": "<strong>Какой или как?</strong><br>Прилагательное описывает предмет, наречие — как выполняют действие.<br><em>a careful driver · She drives carefully.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G13",
+      "hint": "<strong>После be, feel, look, sound</strong><br>Для состояния или впечатления обычно нужно прилагательное.<br><em>I feel good. You look tired. That sounds great.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G13",
+      "hint": "<strong>Не всё заканчивается на -ly</strong><br>У fast и hard форма наречия совпадает с прилагательным. Наречие от good — well.<br><em>drive fast · work hard · sing well</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G14",
+      "hint": "<strong>Что сделали с предметом?</strong><br>Поставьте предмет первым. Добавьте нужную форму be и третью форму глагола.<br><em>Someone sent the order. → The order was sent.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "G14",
+      "hint": "<strong>Настоящее или прошлое?</strong><br>Время показывает глагол be. Третья форма остаётся той же.<br><em>Mail is delivered daily. The parcel was delivered yesterday.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "G14",
+      "hint": "<strong>Будущее и модальные глаголы</strong><br>После will, can или must поставьте be + третью форму глагола.<br><em>It will be sent. It can be fixed.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "G14",
+      "hint": "<strong>Кто выполнил действие?</strong><br>Если исполнитель важен, укажите его после by. Если он очевиден, его можно опустить.<br><em>The book was written by my aunt.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "T01",
+      "hint": "<strong>Что происходит регулярно?</strong><br>Для привычек, постоянных ситуаций и фактов используйте Present Simple.<br><em>I work from home. Water freezes at 0 °C.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "T01",
+      "hint": "<strong>Обычное утверждение</strong><br>С I, you, we, they — начальная форма обычного глагола. С he, she, it добавьте -s или -es.<br><em>I drive. She drives.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "T01",
+      "hint": "<strong>Вопрос или отрицание</strong><br>С обычным глаголом используйте do или does. Основной глагол остаётся без -s.<br><em>Does it work? It doesn’t work.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "T01",
+      "hint": "<strong>По расписанию</strong><br>Для рейсов и сеансов по расписанию подходит Present Simple даже в значении будущего.<br><em>The train leaves at six tomorrow.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "T02",
+      "hint": "<strong>Когда это произошло?</strong><br>Для события в завершённый период или в конкретный момент прошлого подходит Past Simple.<br><em>We met last year. I called at six.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "T02",
+      "hint": "<strong>Утверждение</strong><br>У правильных глаголов добавьте -ed, у неправильных вспомните вторую форму.<br><em>We walked home. She took a taxi.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "T02",
+      "hint": "<strong>Вопрос или отрицание</strong><br>С обычным глаголом используйте did или didn’t и начальную форму.<br><em>Did you see him? I didn’t see him.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "T02",
+      "hint": "<strong>Если глагол — be</strong><br>Выберите was или were. В вопросах и отрицаниях с be глагол did не нужен.<br><em>Was he there? We weren’t ready.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "T03",
+      "hint": "<strong>Решение в момент речи</strong><br>Для спонтанного решения, предложения помощи или обещания подходит will + глагол.<br><em>I’ll get the door. I’ll call you back.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "T03",
+      "hint": "<strong>Уже есть намерение?</strong><br>Для заранее принятого решения подходит am, is или are + going to + глагол.<br><em>I’m going to change jobs.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "T03",
+      "hint": "<strong>Уже договорились?</strong><br>Для конкретной договорённости на будущее часто используют Present Continuous.<br><em>We’re meeting the client at noon tomorrow.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "T03",
+      "hint": "<strong>Прогноз</strong><br>Для предположения подходит will. Если уже видны признаки, часто выбирают going to.<br><em>Look at those clouds. It’s going to rain.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "T03",
+      "hint": "<strong>После when и as soon as</strong><br>В придаточном времени о будущем обычно используйте настоящее время.<br><em>I’ll call you when I arrive.</em>",
+      "order": 5
+    },
+    {
+      "error_id": "T04",
+      "hint": "<strong>Действие в процессе</strong><br>Вспомните формулу be + глагол на -ing. Время показывает be.<br><em>I am reading. I was reading. I will be reading.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "T04",
+      "hint": "<strong>Сейчас или временно</strong><br>Для действия сейчас или временной ситуации используйте am, is или are + глагол на -ing.<br><em>I’m working from home this week.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "T04",
+      "hint": "<strong>В тот момент в прошлом</strong><br>Для действия, которое уже шло, используйте was или were + глагол на -ing.<br><em>I was cooking when you called.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "T04",
+      "hint": "<strong>В этот момент в будущем</strong><br>Для процесса в определённый момент будущего подходит will be + глагол на -ing.<br><em>At noon I’ll be flying to Rome.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "T04",
+      "hint": "<strong>Состояние или процесс?</strong><br>Know, want и believe в обычных значениях чаще употребляются в Simple.<br><em>I know the answer. I want a coffee.</em>",
+      "order": 5
+    },
+    {
+      "error_id": "T05",
+      "hint": "<strong>Что уже произошло к этому моменту?</strong><br>В Perfect после have, has или had идёт третья форма глагола.<br><em>I’ve finished. She has left. They had gone.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "T05",
+      "hint": "<strong>К настоящему моменту</strong><br>Для опыта без указания даты или результата, важного сейчас, подходит Present Perfect.<br><em>I’ve been to Italy. I’ve lost my keys.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "T05",
+      "hint": "<strong>Период закончился?</strong><br>С yesterday или last year для завершённого события нужен Past Simple.<br><em>I saw her yesterday. I’ve seen her twice this week.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "T05",
+      "hint": "<strong>Как давно?</strong><br>Если ситуация длится до сих пор, for указывает срок, since — начало.<br><em>I’ve known him for years. I’ve lived here since May.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "T05",
+      "hint": "<strong>К моменту в прошлом</strong><br>Чтобы выделить более раннее действие, используйте had + третью форму.<br><em>The train had left when I arrived.</em>",
+      "order": 5
+    },
+    {
+      "error_id": "T05",
+      "hint": "<strong>К сроку в будущем</strong><br>Для результата к будущему моменту используйте will have + третью форму.<br><em>By Friday I’ll have finished the report.</em>",
+      "order": 6
+    },
+    {
+      "error_id": "T05",
+      "hint": "<strong>Как долго длится процесс?</strong><br>Для процесса, который длится до сих пор, подойдёт have/has been + глагол на -ing.<br><em>I’ve been waiting for an hour.</em>",
+      "order": 7
+    },
+    {
+      "error_id": "T06",
+      "hint": "<strong>Пересказ в прошлом</strong><br>После said или told настоящее время часто сдвигается в прошлое.<br><em>“I’m busy.” → She said she was busy.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "T06",
+      "hint": "<strong>Что было ещё раньше?</strong><br>При пересказе после said прошедшее время часто переходит в Past Perfect.<br><em>“I lost my keys.” → He said he had lost his keys.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "T06",
+      "hint": "<strong>Будущее из прошлого</strong><br>При пересказе после said форма will часто меняется на would.<br><em>“I’ll call.” → She said she would call.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "T06",
+      "hint": "<strong>Факт по-прежнему верен?</strong><br>Если он актуален и сейчас, настоящее время можно сохранить.<br><em>She said she lives in Madrid.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "S01",
+      "hint": "<strong>Кто делает что?</strong><br>В обычном утверждении сначала назовите исполнителя, затем действие и его объект.<br><em>My colleague booked a room.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "S01",
+      "hint": "<strong>Где и когда?</strong><br>В конце фразы обычно сначала указывают место, затем время.<br><em>We met at the office yesterday.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "S01",
+      "hint": "<strong>Как часто?</strong><br>Usually, often и always обычно стоят перед смысловым глаголом, но после be.<br><em>I often walk. I’m always on time.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "S01",
+      "hint": "<strong>Очень нравится</strong><br>С like можно поставить really перед глаголом или very much после дополнения.<br><em>I really like it. I like it very much.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "S02",
+      "hint": "<strong>С чего начать вопрос?</strong><br>Поставьте be, модальный или первый вспомогательный глагол перед подлежащим.<br><em>Are you ready? Can she come? Have they left?</em>",
+      "order": 1
+    },
+    {
+      "error_id": "S02",
+      "hint": "<strong>Нет вспомогательного глагола?</strong><br>В Present Simple добавьте do или does, в Past Simple — did. Дальше подлежащее и глагол без окончаний.<br><em>Did she call?</em>",
+      "order": 2
+    },
+    {
+      "error_id": "S02",
+      "hint": "<strong>Что? Где? Когда?</strong><br>Вопросительное слово обычно идёт перед вспомогательным глаголом.<br><em>Where do you live? What did he say?</em>",
+      "order": 3
+    },
+    {
+      "error_id": "S02",
+      "hint": "<strong>Кто это сделал?</strong><br>Если who или what — подлежащее, в простом вопросе обычно не нужны do, does или did.<br><em>Who called you? What happened?</em>",
+      "order": 4
+    },
+    {
+      "error_id": "S02",
+      "hint": "<strong>Вопрос внутри фразы</strong><br>После вводной части верните прямой порядок слов. Для вопроса «да или нет» добавьте if или whether.<br><em>Do you know where he is?</em>",
+      "order": 5
+    },
+    {
+      "error_id": "S03",
+      "hint": "<strong>Уже есть be, can или will?</strong><br>Поставьте not после связки be, модального или первого вспомогательного глагола.<br><em>I’m not sure. She can’t come.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "S03",
+      "hint": "<strong>Обычный глагол в настоящем</strong><br>I, you, we, they → don’t. He, she, it → doesn’t. Затем начальная форма.<br><em>I don’t drive. He doesn’t smoke.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "S03",
+      "hint": "<strong>Обычный глагол в прошлом</strong><br>После didn’t нужна начальная форма. Прошедшее время уже выражено.<br><em>We didn’t go. I didn’t see her.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "S03",
+      "hint": "<strong>Одно отрицание</strong><br>В стандартном английском с nobody, nothing и never второе отрицание обычно не нужно.<br><em>I saw nobody. I didn’t see anyone.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "S04",
+      "hint": "<strong>Кто выполняет действие?</strong><br>В полном утверждении обычно нужно подлежащее. Восстановите его по контексту.<br><em>Уже работаю. → I’m already working.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "S04",
+      "hint": "<strong>Погода, время, расстояние</strong><br>Если по-русски нет подлежащего, в таких фразах часто нужно it.<br><em>It’s raining. It’s late. It’s five miles away.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "S04",
+      "hint": "<strong>Где-то что-то есть</strong><br>Для одного предмета или вещества используйте there is, для нескольких — there are.<br><em>There’s a café nearby. There are two parks.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "S04",
+      "hint": "<strong>Приказ или просьба</strong><br>В повелительной форме можно начать прямо с глагола. Собеседника называть не нужно.<br><em>Open the door, please.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "S05",
+      "hint": "<strong>Общее правило</strong><br>Если это происходит каждый раз, в обеих частях обычно используется Present Simple.<br><em>If you heat ice, it melts.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "S05",
+      "hint": "<strong>Реальное условие в будущем</strong><br>После if обычно ставим Present Simple, в результате — will + глагол.<br><em>If it rains, we’ll stay home.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "S05",
+      "hint": "<strong>Воображаемая ситуация</strong><br>Для нереального условия сейчас или в будущем — if + Past Simple, затем would + глагол.<br><em>If I had time, I’d travel.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "S05",
+      "hint": "<strong>Если бы тогда…</strong><br>Для несбывшегося прошлого — if + had + третья форма, затем would have + третья форма.<br><em>If I’d known, I’d have called.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "V01",
+      "hint": "<strong>Взять или дать в долг?</strong><br>Borrow — взять у кого-то. Lend — дать кому-то на время.<br><em>Can I borrow your pen? Can you lend me a pen?</em>",
+      "order": 1
+    },
+    {
+      "error_id": "V01",
+      "hint": "<strong>Сказать или рассказать кому-то?</strong><br>Say вводит слова. После tell обычно сразу называют собеседника.<br><em>She said hello to me. She told me the news.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "V01",
+      "hint": "<strong>Работа — job или work?</strong><br>Job — должность или отдельное задание. Work — работа как деятельность.<br><em>I got a new job. I have a lot of work.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "V01",
+      "hint": "<strong>Ложные друзья переводчика</strong><br>Actually значит «на самом деле». Для «актуальный» подойдут relevant или current.<br><em>a relevant question · current prices</em>",
+      "order": 4
+    },
+    {
+      "error_id": "V02",
+      "hint": "<strong>Make или do?</strong><br>Вспомните глагол вместе с существительным. «Делать» переводится по-разному.<br><em>make a mistake · make a plan · do homework</em>",
+      "order": 1
+    },
+    {
+      "error_id": "V02",
+      "hint": "<strong>Принять решение, сделать перерыв</strong><br>У каждого выражения свой привычный глагол. Вспомните сочетание целиком.<br><em>make a decision · take a break</em>",
+      "order": 2
+    },
+    {
+      "error_id": "V02",
+      "hint": "<strong>Сильный дождь или крепкий кофе?</strong><br>По-английски привычное прилагательное зависит от существительного.<br><em>heavy rain · strong coffee · heavy traffic</em>",
+      "order": 3
+    },
+    {
+      "error_id": "V02",
+      "hint": "<strong>Усилители</strong><br>С обычным признаком часто подходит very. С предельным по смыслу — absolutely.<br><em>very tired · absolutely exhausted</em>",
+      "order": 4
+    },
+    {
+      "error_id": "V03",
+      "hint": "<strong>Возраст</strong><br>По-английски возраст выражают через be. Число можно оставить без years old.<br><em>Мне тридцать. → I’m thirty.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "V03",
+      "hint": "<strong>Самочувствие</strong><br>В значении «чувствовать себя» после feel обычно сразу ставят прилагательное.<br><em>Я хорошо себя чувствую. → I feel good.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "V03",
+      "hint": "<strong>У меня есть</strong><br>Для вещей, которыми вы владеете, подходит have или have got.<br><em>У меня есть машина. → I have a car.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "V03",
+      "hint": "<strong>Сколько времени занимает?</strong><br>Вспомните it takes + кому + сколько времени + to + глагол.<br><em>It takes me ten minutes to walk home.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "V04",
+      "hint": "<strong>Частица меняет смысл</strong><br>Вспомните глагол вместе с частицей. От неё зависит значение.<br><em>turn on — включить · turn off — выключить</em>",
+      "order": 1
+    },
+    {
+      "error_id": "V04",
+      "hint": "<strong>Если глагол разделяется</strong><br>Существительное можно поставить между глаголом и частицей или после них.<br><em>Turn the light off. Turn off the light.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "V04",
+      "hint": "<strong>Если вместо предмета it или them</strong><br>У разделяемого глагола местоимение ставится между глаголом и частицей.<br><em>Turn it off. Pick them up.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "V04",
+      "hint": "<strong>Если глагол не разделяется</strong><br>Дополнение, даже короткое местоимение, идёт после всей конструкции.<br><em>look after the kids · look after them</em>",
+      "order": 4
+    },
+    {
+      "error_id": "V05",
+      "hint": "<strong>Действие или его название?</strong><br>Если называете само действие или его результат, вспомните существительное.<br><em>decide → decision · discuss → discussion</em>",
+      "order": 1
+    },
+    {
+      "error_id": "V05",
+      "hint": "<strong>Признак предмета</strong><br>Для описания предмета часто нужно прилагательное. Вспомните родственное слово.<br><em>success → successful · a successful project</em>",
+      "order": 2
+    },
+    {
+      "error_id": "V05",
+      "hint": "<strong>Чувство или его причина?</strong><br>В парах вроде bored и boring форма на -ed описывает чувство, на -ing — его причину.<br><em>I’m bored. The film is boring.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "V05",
+      "hint": "<strong>Отрицательные приставки</strong><br>Вспомните слово целиком. У русской приставки «не-» есть несколько английских аналогов.<br><em>unhappy · incorrect · impossible</em>",
+      "order": 4
+    },
+    {
+      "error_id": "M01",
+      "hint": "<strong>Кто кому что сделал?</strong><br>Проверьте, сохранились ли роли. Кто дал, а кто получил?<br><em>Я дал ей деньги в долг. → I lent her money.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "M01",
+      "hint": "<strong>Когда и сколько?</strong><br>Сверьте день, время и количество. Проверьте предлоги перед временем.<br><em>к пяти — by five · после пяти — after five</em>",
+      "order": 2
+    },
+    {
+      "error_id": "M01",
+      "hint": "<strong>Насколько это точно?</strong><br>Сохраните разницу между возможностью, намерением и обещанием.<br><em>Возможно, я приду. → I might come.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "M01",
+      "hint": "<strong>Проверьте отрицание</strong><br>Важно, к какой части фразы относится «не».<br><em>Не все согласны. → Not everyone agrees. Никто не согласен. → Nobody agrees.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "M02",
+      "hint": "<strong>Все действия на месте?</strong><br>Если в исходной фразе два действия, проверьте, передали ли вы оба.<br><em>Он позвонил и извинился. → He called and apologised.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "M02",
+      "hint": "<strong>Проверьте уточнения</strong><br>Кому, где, когда, сколько? Сохраните детали, которые меняют сообщение.<br><em>Пришли мне две копии. → Send me two copies.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "M02",
+      "hint": "<strong>Маленькие слова меняют смысл</strong><br>Проверьте «ещё», «уже», «только» и «почти». Без них смысл может измениться.<br><em>Я почти закончил. → I’m almost done.</em>",
+      "order": 3
+    },
+    {
+      "error_id": "M02",
+      "hint": "<strong>Не потерялось условие?</strong><br>Если в оригинале есть условие или причина, сохраните связь между частями.<br><em>Я приду, если смогу. → I’ll come if I can.</em>",
+      "order": 4
+    },
+    {
+      "error_id": "M03",
+      "hint": "<strong>Откуда взялась деталь?</strong><br>Проверьте, есть ли в оригинале или контексте это место, время или причина.<br><em>Он уехал. → He left. Куда — не уточняется.</em>",
+      "order": 1
+    },
+    {
+      "error_id": "M03",
+      "hint": "<strong>Не усилили ли вы смысл?</strong><br>Добавляя always, definitely или very, проверьте, есть ли в оригинале такое усиление.<br><em>I’m tired. — Я устал.</em>",
+      "order": 2
+    },
+    {
+      "error_id": "M03",
+      "hint": "<strong>Новая деталь или грамматика?</strong><br>Служебные слова могут быть обязательны в английском, даже если их нет в русском.<br><em>Холодно. → It’s cold.</em>",
+      "order": 3
+    }
+  ],
+  "legacy_mapping": {
+    "articles": "G01",
+    "word_choice": "V01",
+    "comparatives": "G11",
+    "present_continuous": "T04",
+    "noun_number": "G05",
+    "prepositions": "G02",
+    "second_conditional": "S05",
+    "conditionals": "S05",
+    "verb_tense": "T01",
+    "verb_form": "V05",
+    "agreement": "G04",
+    "pronouns": "G07",
+    "word_order": "S01",
+    "sentence_structure": "S04",
+    "spelling": "V01",
+    "omission": "M02",
+    "addition": "M03",
+    "other": "M01"
+  },
+  "downgrade_mapping": {
+    "G01": "articles",
+    "V01": "spelling",
+    "G11": "comparatives",
+    "T04": "present_continuous",
+    "G05": "noun_number",
+    "G02": "prepositions",
+    "S05": "conditionals",
+    "T01": "verb_tense",
+    "V05": "verb_form",
+    "G04": "agreement",
+    "G07": "pronouns",
+    "S01": "word_order",
+    "S04": "sentence_structure",
+    "M02": "omission",
+    "M03": "addition",
+    "M01": "other",
+    "G03": "verb_form",
+    "G06": "noun_number",
+    "G08": "pronouns",
+    "G09": "verb_form",
+    "G10": "verb_form",
+    "G12": "verb_form",
+    "G13": "word_choice",
+    "G14": "verb_form",
+    "T02": "verb_tense",
+    "T03": "verb_tense",
+    "T05": "verb_tense",
+    "T06": "verb_tense",
+    "S02": "sentence_structure",
+    "S03": "sentence_structure",
+    "V02": "word_choice",
+    "V03": "word_choice",
+    "V04": "word_choice"
+  }
+}

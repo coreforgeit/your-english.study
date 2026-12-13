@@ -9,10 +9,12 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from api.services.translation import TranslationService
-from db.models import LanguageLevel, TranslationText, TranslationTopic, User
+from db.models import LanguageLevel, TranslationAnswerError, TranslationErrorCategory, TranslationText, TranslationTopic, User
+from api.schemas.translation import TranslationTextRead
 from db.models.base import Base
 from enums import AnswerLanguage
 from services.translation_text import TranslationTextContent
+from services.translation_error_catalog import seed_translation_error_catalog
 
 
 @unittest.skipUnless(
@@ -51,6 +53,7 @@ class TranslationTopicsIntegrationTest(unittest.IsolatedAsyncioTestCase):
             match=f'translation-text-claim:{self.user_id}:*',
         )]
         keys.append(TranslationService._recent_topics_key(self.user_id))
+        keys.append(f'translation-practice-errors:{self.user_id}:{self.schema}')
         await self.redis.delete(*keys)
 
     async def _get_text(self) -> None:
@@ -82,6 +85,43 @@ class TranslationTopicsIntegrationTest(unittest.IsolatedAsyncioTestCase):
             for index, topic_id in enumerate(topic_ids):
                 self.assertNotIn(topic_id, topic_ids[max(0, index - 3):index])
             self.assertEqual(await session.scalar(sa.select(sa.func.count(TranslationTopic.id))), 10)
+
+    async def test_target_rule_and_cards_reach_response_and_disabled_rule_leaves_session_cache(self):
+        async with self.sessions() as session:
+            connection = await session.connection()
+            await connection.run_sync(seed_translation_error_catalog)
+            source = TranslationText(text='Текст.', hints=[], level_id=1, language=AnswerLanguage.RU)
+            session.add(source)
+            await session.flush()
+            session.add(TranslationAnswerError(
+                user_id=self.user_id, text_id=source.id, answer_id=uuid4(), error_index=0,
+                original='a apple', corrected='an apple', comment='Нужен an.', error_type='G01',
+            ))
+            await session.commit()
+        content = TranslationTextContent(
+            text='Мне нужна ручка.', hints=[{'word': 'pen', 'pronunciation': '/pen/', 'translation': 'ручка'}],
+        )
+        with patch('api.services.translation.generate_translation_text', new_callable=AsyncMock, return_value=content) as ai:
+            async with self.sessions() as session:
+                text = await TranslationService(session, self.redis).get_text_for_user(
+                    user_id=self.user_id, language_level_grade=1, language=AnswerLanguage.RU, session_id=self.schema,
+                )
+                response = TranslationTextRead.model_validate(text)
+                self.assertEqual(response.practice_error.code, 'G01')
+                self.assertEqual(len(response.practice_error.hints), 5)
+                self.assertEqual(text.practice_error_code, 'G01')
+                self.assertEqual(ai.await_args.kwargs['target_error_type'].name, 'Артикли')
+                await session.execute(sa.update(TranslationErrorCategory).where(
+                    TranslationErrorCategory.code == 'G01',
+                ).values(is_active=False))
+                await session.commit()
+            async with self.sessions() as session:
+                text = await TranslationService(session, self.redis).get_text_for_user(
+                    user_id=self.user_id, language_level_grade=1, language=AnswerLanguage.RU, session_id=self.schema,
+                )
+                self.assertIsNone(TranslationTextRead.model_validate(text).practice_error)
+                self.assertIsNone(ai.await_args.kwargs['target_error_type'])
+                await session.commit()
 
 
 if __name__ == '__main__':
