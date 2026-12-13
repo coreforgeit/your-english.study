@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import { ArrowRight, ArrowRightLeft, Mic, RefreshCw, Send, Square, Trash2 } from '@lucide/vue';
+import { ArrowRight, Mic, RefreshCw, Send, Square, Trash2 } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import AudioWaveform from '@/features/practice/components/AudioWaveform.vue';
+import TranslationPracticeRule from '@/features/translation/components/TranslationPracticeRule.vue';
 import { useTranslationSession } from '@/features/translation/composables/useTranslationSession';
 import StartDialog from '@/shared/components/StartDialog.vue';
 
 const {
-  showStartDialog, sourceLanguage, text, answer, recordedAudio, isLoading, isChecking, isBusy, errorMessage,
+  showStartDialog, text, answer, recordedAudio, isLoading, isChecking, isBusy, errorMessage,
   isRecording, isStartingRecording, recordingAnalyser,
   generateText, startRecording, finishRecording, stopRecording, deleteRecording, submitRecording,
 } = useTranslationSession();
+
+// TODO: Подумать, как использовать обратный перевод. generateText(language)
+// поддерживает оба направления, но этот экран пока запрашивает только русский текст.
+const generateRussianText = () => generateText('ru');
 
 const showRecordingPanel = computed(() => !showStartDialog.value && !!text.value && !answer.value && !isLoading.value);
 const recordingPanel = ref<HTMLElement | null>(null);
@@ -38,34 +43,17 @@ watch(recordingPanel, (panel, _previous, onCleanup) => {
       title="Начнём переводить?"
       description="Получите текст с подсказками и переведите его голосом."
       button-label="Получить текст для перевода"
-      @start="generateText()"
+      @start="generateRussianText()"
     />
     <header class="translation-heading">
       <h1>Перевод</h1>
-      <p>Практика перевода голосом</p>
+      <p>Перевод с русского на английский голосом</p>
     </header>
 
-    <div v-if="!showStartDialog" class="translation-direction" role="group" aria-label="Направление перевода">
-      <button
-        type="button"
-        :class="{ active: sourceLanguage === 'ru' }"
-        :aria-pressed="sourceLanguage === 'ru'"
-        :disabled="isBusy"
-        @click="generateText('ru')"
-      >
-        Русский <ArrowRight :size="14" /> English
-      </button>
-      <ArrowRightLeft class="translation-direction-icon" :size="18" aria-hidden="true" />
-      <button
-        type="button"
-        :class="{ active: sourceLanguage === 'en' }"
-        :aria-pressed="sourceLanguage === 'en'"
-        :disabled="isBusy"
-        @click="generateText('en')"
-      >
-        English <ArrowRight :size="14" /> Русский
-      </button>
-    </div>
+    <TranslationPracticeRule
+      v-if="!showStartDialog" :key="text?.id ?? 'pending'"
+      :practice-error="text?.practice_error ?? null" :is-loading="isLoading"
+    />
 
     <div v-if="errorMessage" class="translation-error" role="alert">{{ errorMessage }}</div>
     <div v-if="isLoading" class="translation-status" role="status">
@@ -178,7 +166,7 @@ watch(recordingPanel, (panel, _previous, onCleanup) => {
           </button>
         </div>
       </section>
-      <button type="button" class="translation-button translation-secondary" :disabled="isBusy" @click="generateText()">
+      <button type="button" class="translation-button translation-secondary" :disabled="isBusy" @click="generateRussianText()">
         <RefreshCw :size="18" /> {{ text ? 'Создать другой текст' : 'Получить текст' }}
       </button>
     </footer>
@@ -206,37 +194,6 @@ watch(recordingPanel, (panel, _previous, onCleanup) => {
 .translation-heading p {
   margin: 0;
   font-size: 14px;
-  color: var(--color-text-muted);
-}
-.translation-direction {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.translation-direction button {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-width: 0;
-  min-height: 44px;
-  padding: 8px;
-  border: 2px solid var(--color-transparent);
-  border-radius: 12px;
-  background: var(--color-neutral-soft);
-  color: var(--color-neutral-text);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 700;
-}
-.translation-direction button.active {
-  border-color: var(--color-accent);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-text);
-}
-.translation-direction-icon {
-  flex-shrink: 0;
   color: var(--color-text-muted);
 }
 .translation-card {
@@ -475,9 +432,6 @@ button:disabled {
   }
   .translation-hints {
     font-size: 12px;
-  }
-  .translation-direction-icon {
-    display: none;
   }
 }
 </style>
