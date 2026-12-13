@@ -5,7 +5,6 @@ from sqlalchemy.dialects import postgresql as psql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from db.models.base import Base
-from enums import TranslationErrorType
 
 
 class TranslationAnswerError(Base):
@@ -30,17 +29,17 @@ class TranslationAnswerError(Base):
     original: Mapped[str] = mapped_column(sa.Text)
     corrected: Mapped[str] = mapped_column(sa.Text)
     comment: Mapped[str] = mapped_column(sa.Text)
-    error_type: Mapped[TranslationErrorType] = mapped_column(
-        sa.Enum(
-            TranslationErrorType,
-            name='translation_error_type',
-            native_enum=False,
-            create_constraint=True,
-            values_callable=lambda enum_cls: [item.value for item in enum_cls],
-            length=50,
+    error_type: Mapped[str] = mapped_column(
+        sa.String(50),
+        sa.ForeignKey(
+            'translation_error_types.code',
+            name='fk_translation_answer_errors_error_type', ondelete='RESTRICT',
         ),
         index=True,
     )
+    # Preserve the original classification for approximate or many-to-one mappings.
+    legacy_error_type: Mapped[str | None] = mapped_column(sa.String(50))
 
     user: Mapped['User'] = relationship(viewonly=True)
     text: Mapped['TranslationText'] = relationship(viewonly=True)
+    error_category: Mapped['TranslationErrorCategory'] = relationship()

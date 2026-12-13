@@ -6,6 +6,7 @@ from ai.transcriptions import AudioTranscriptionService
 from ai.translation_answers import check_translation_answer
 from api.schemas.translation import TranslationAnswerData, TranslationAnswerRequest
 from api.services.translation import get_translation_language_level
+from api.services.translation_error_types import get_active_translation_error_types
 from api.services.vocabulary_answer import AudioAnswerFile
 from db.models import TranslationText
 from enums import AnswerLanguage
@@ -67,6 +68,7 @@ class TranslationAnswerService:
             translation=answer,
             source_language=text.language,
             level=level.name,
+            error_types=await get_active_translation_error_types(self.session),
         )
         return TranslationAnswerData(
             transcription=answer,

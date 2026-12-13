@@ -11,6 +11,7 @@ from ai.errors import TranslationTextGenerationError
 from ai.translation_text import generate_translation_text
 from enums import AIRequestScenario, AnswerLanguage, TextModel, TranslationErrorType
 from services.translation_text import TranslationTextContent
+from tests.test_translation_error_types import make_definition
 
 
 def make_content(language: AnswerLanguage = AnswerLanguage.RU) -> TranslationTextContent:
@@ -50,6 +51,7 @@ class AITranslationTextTest(unittest.IsolatedAsyncioTestCase):
                     'level': 'B1', 'source_language': source.value, 'target_language': target,
                     'topic': 'Travel',
                     'target_error_type': None,
+                    'practice_hints': [],
                 })
                 self.assertEqual(result.text, make_content(source).text)
                 self.assertEqual(result.hints, make_content().hints)
@@ -60,10 +62,12 @@ class AITranslationTextTest(unittest.IsolatedAsyncioTestCase):
                 with patch('ai.translation_text.get_openai_client', return_value=self.client):
                     await generate_translation_text(
                         level='B1', language=language, topic='Travel',
-                        target_error_type=TranslationErrorType.ARTICLES,
+                        target_error_type=make_definition(),
                     )
                 request = self.client.responses.parse.await_args.kwargs
-                self.assertEqual(json.loads(request['input'][1]['content'])['target_error_type'], 'articles')
+                data = json.loads(request['input'][1]['content'])
+                self.assertEqual(data['target_error_type'], make_definition().prompt_data())
+                self.assertEqual(data['practice_hints'], [hint.hint for hint in make_definition().hints])
                 self.assertIn('never insert deliberate mistakes', request['input'][0]['content'])
 
     async def test_tracks_generation_scenario(self) -> None:

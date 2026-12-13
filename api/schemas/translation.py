@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from enums import AnswerLanguage
 from services.translation_answer import TranslationCorrection
+from services.translation_error_types import TranslationErrorDefinition
 from services.translation_text import TranslationHint
 
 
@@ -22,6 +23,7 @@ class TranslationTextRead(BaseModel):
     level: str
     language: AnswerLanguage
     hints: list[TranslationHint]
+    practice_error: TranslationErrorDefinition | None = None
 
 
 class TranslationAnswerRequest(BaseModel):

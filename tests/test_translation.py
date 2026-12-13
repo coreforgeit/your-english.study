@@ -21,6 +21,7 @@ from api.services.translation import TranslationLevelNotFoundError, TranslationS
 from db.models import LanguageLevel, TranslationText, TranslationTextView, TranslationTopic
 from enums import AnswerLanguage, TranslationErrorType
 from tests.test_ai_translation_text import make_content
+from tests.test_translation_error_types import make_category, make_definition
 
 
 def make_text(
@@ -50,6 +51,13 @@ class TranslationServiceTest(unittest.IsolatedAsyncioTestCase):
         )
         self.choose_error = selector.start()
         self.addCleanup(selector.stop)
+        catalog = patch(
+            'api.services.translation.get_active_translation_error_types',
+            new_callable=AsyncMock,
+            return_value=[make_definition(code) for code in TranslationErrorType],
+        )
+        catalog.start()
+        self.addCleanup(catalog.stop)
         self.topic = TranslationTopic(id=2, name='Travel', is_active=True)
         self.service._select_topic = AsyncMock(return_value=self.topic)
         async def assign_text_id():
@@ -138,16 +146,19 @@ class TranslationServiceTest(unittest.IsolatedAsyncioTestCase):
     async def test_practice_error_is_selected_for_each_text_and_passed_to_generation(self) -> None:
         self.choose_error.side_effect = [TranslationErrorType.ARTICLES, TranslationErrorType.PREPOSITIONS]
         # A targeted request must not reuse an unrelated text from the DB.
-        self.session.scalar.return_value = self.level
+        self.session.scalar.side_effect = [
+            self.level, make_category(TranslationErrorType.ARTICLES),
+            self.level, make_category(TranslationErrorType.PREPOSITIONS),
+        ]
         with patch('api.services.translation.generate_translation_text', new_callable=AsyncMock,
                    return_value=make_content()) as ai:
             await self.get_text()
             await self.get_text()
-        self.assertEqual(self.session.scalar.await_count, 2)
+        self.assertEqual(self.session.scalar.await_count, 4)
         self.assertEqual([call.kwargs['target_error_type'] for call in ai.await_args_list], [
-            TranslationErrorType.ARTICLES, TranslationErrorType.PREPOSITIONS,
+            make_definition(TranslationErrorType.ARTICLES), make_definition(TranslationErrorType.PREPOSITIONS),
         ])
-        self.choose_error.assert_awaited_with(user_id=42, session_id='session')
+        self.choose_error.assert_awaited_with(user_id=42, session_id='session', active_codes=set(TranslationErrorType))
 
     async def test_falls_back_to_settings_then_a1(self) -> None:
         for grade, expected in ((4, 4), (None, 1)):
@@ -208,6 +219,7 @@ class TranslationRouterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.model_dump(mode='json'), {'data': {
             'id': 7, 'text': make_content().text, 'level': 'B1', 'language': 'ru',
             'hints': make_content().model_dump()['hints'],
+            'practice_error': None,
         }})
         self.service.get_text_for_user.assert_awaited_once_with(
             user_id=42, language_level_grade=3, language=AnswerLanguage.RU, session_id='session',

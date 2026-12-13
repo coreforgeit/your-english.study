@@ -7,7 +7,8 @@ from pydantic import ValidationError
 from ai.client import get_openai_client
 from ai.errors import TranslationTextGenerationError
 from ai.prompts import TRANSLATION_TEXT_PROMPT
-from enums import AIRequestInitiator, AIRequestScenario, AnswerLanguage, TextModel, TranslationErrorType
+from enums import AIRequestInitiator, AIRequestScenario, AnswerLanguage, TextModel
+from services.translation_error_types import TranslationErrorDefinition
 from services.translation_text import TranslationTextContent
 from task_queue.tasks import save_text_model_usage
 
@@ -20,7 +21,7 @@ async def generate_translation_text(
     level: str,
     language: AnswerLanguage,
     topic: str,
-    target_error_type: TranslationErrorType | None = None,
+    target_error_type: TranslationErrorDefinition | None = None,
 ) -> TranslationTextContent:
     model = TextModel.GPT_6_LUNA
     target_language = (
@@ -46,8 +47,9 @@ async def generate_translation_text(
                             'topic': topic,
                             'source_language': language.value,
                             'target_language': target_language.value,
-                            'target_error_type': target_error_type.value if target_error_type is not None else None,
-                        }),
+                            'target_error_type': target_error_type.prompt_data() if target_error_type is not None else None,
+                            'practice_hints': [hint.hint for hint in target_error_type.hints] if target_error_type is not None else [],
+                        }, ensure_ascii=False),
                     },
                 ],
                 text_format=TranslationTextContent,

@@ -21,7 +21,8 @@ from api.admin.views import RecordAdminView
 from core.config import settings
 from db.models import (
     AnswerError, LanguageLevel, LearnedWord, TranslationAnswerError, TranslationText,
-    TranslationTextView, TranslationTopic, TextModelUsage, User, UserSession, UserSettings,
+    TranslationTextView, TranslationTopic, TranslationErrorCategory, TranslationErrorHint,
+    TextModelUsage, User, UserSession, UserSettings,
     WordEn, WordEnSynonym, WordRepetitionAnswer, WordRu,
 )
 from db.models.base import Base
@@ -413,7 +414,7 @@ class AdminTest(unittest.TestCase):
                 'user': '43', 'text': '2', 'error_index': '0',
                 'answer_id': 'abcdefab-0000-0000-0000-000000000042',
                 'original': 'a error', 'corrected': 'an error',
-                'comment': 'Updated', 'error_type': TranslationErrorType.ARTICLES.value,
+                'comment': 'Updated', 'error_category': '1',
             }),
         ):
             with self.subTest(model=model.__name__):
@@ -579,6 +580,10 @@ class AdminTest(unittest.TestCase):
                 LanguageLevel(id=1, name='A1', grade=1),
                 LanguageLevel(id=2, name='B1', grade=3),
                 TranslationTopic(id=1, name='Daily life'),
+                TranslationErrorCategory(
+                    id=1, code='G01', name='Артикли', description='употребление артиклей',
+                ),
+                TranslationErrorHint(id=1, error_type_id=1, hint='Артикли a / an', order=1),
                 WordEn(id=100, word='zebra', level_id=2),
                 WordEn(id=200, word='apple', level_id=1),
                 WordEn(id=300, word='unknown-level'),

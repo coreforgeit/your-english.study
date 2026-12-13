@@ -13,6 +13,16 @@ export const translationTextSchema = z.object({
     pronunciation: z.string().min(1),
     translation: z.string().min(1),
   })),
+  practice_error: z.object({
+    code: z.enum(TRANSLATION_ERROR_TYPES),
+    name: z.string().min(1),
+    description: z.string().min(1),
+    hints: z.array(z.object({
+      id: z.number().int().positive(),
+      hint: z.string().min(1),
+      order: z.number().int(),
+    })),
+  }).nullable().default(null),
 });
 
 export const translationAnswerSchema = z.object({

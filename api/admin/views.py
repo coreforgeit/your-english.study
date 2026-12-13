@@ -18,7 +18,7 @@ from starlette_admin.types import RequestAction, RowActionsDisplayType
 from taskiq.exceptions import SendTaskError
 
 from api.services.word_review import enqueue_word_review
-from db.models import LanguageLevel, TranslationText, TranslationTopic, User, WordEn
+from db.models import LanguageLevel, TranslationErrorCategory, TranslationText, TranslationTopic, User, WordEn
 
 
 logger = logging.getLogger(__name__)
@@ -30,6 +30,7 @@ REFERENCE_FIELDS = {
     LanguageLevel: ('name',),
     TranslationTopic: ('name',),
     TranslationText: ('text',),
+    TranslationErrorCategory: ('name', 'code'),
 }
 
 REFERENCE_LABELS = {
@@ -42,6 +43,9 @@ REFERENCE_LABELS = {
     'language_level': 'Языковой уровень',
     'topic': 'Тема',
     'text': 'Текст',
+    'error_type': 'Тип ошибки',
+    'error_category': 'Тип ошибки',
+    'practice_error': 'Отрабатываемый тип ошибки',
 }
 
 
@@ -192,6 +196,11 @@ class RecordAdminView(ModelView):
             related = data[name]
             for local, remote in relation.local_remote_pairs:
                 setattr(obj, local.key, None if related is None else getattr(related, remote.key))
+
+
+class TranslationErrorTypeAdminView(RecordAdminView):
+    # Codes form the API/AI contract and remain stable when editorial content changes.
+    exclude_fields_from_edit = [*RecordAdminView.exclude_fields_from_edit, 'code']
 
 
 class StatusEditableAdminView(RecordAdminView):

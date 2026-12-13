@@ -17,7 +17,7 @@ def make_payload() -> RecordTranslationErrorsTask:
         answer_id=uuid4(), user_id=42, text_id=7,
         errors=[{
             'original': 'I comparing', 'corrected': 'I am comparing',
-            'comment': 'Нужен вспомогательный глагол am.', 'error_type': 'present_continuous',
+            'comment': 'Нужен вспомогательный глагол am.', 'error_type': 'T04',
         }],
     )
 
@@ -41,10 +41,10 @@ class TranslationErrorServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(compiled.params['user_id_m0'], 42)
         self.assertEqual(compiled.params['text_id_m0'], 7)
         self.assertEqual(compiled.params['error_index_m0'], 0)
-        self.assertEqual(compiled.params['error_type_m0'], 'present_continuous')
+        self.assertEqual(compiled.params['error_type_m0'], 'T04')
         self.assertEqual(compiled.params['answer_id_m1'], payload.answer_id)
         self.assertEqual(compiled.params['error_index_m1'], 1)
-        self.assertEqual(compiled.params['error_type_m1'], 'articles')
+        self.assertEqual(compiled.params['error_type_m1'], 'G01')
 
 
 class TranslationErrorTaskTest(unittest.IsolatedAsyncioTestCase):

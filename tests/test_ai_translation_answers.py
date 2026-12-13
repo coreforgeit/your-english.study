@@ -11,6 +11,7 @@ from ai.transcriptions import AudioTranscriptionService
 from ai.translation_answers import check_translation_answer
 from enums import AIRequestScenario, AnswerLanguage, TextModel, TranslationErrorType
 from services.translation_answer import TranslationAnswerCheckResult, TranslationCorrection
+from tests.test_translation_error_types import make_definition
 
 
 def make_check_result(language: AnswerLanguage = AnswerLanguage.EN) -> TranslationAnswerCheckResult:
@@ -20,7 +21,7 @@ def make_check_result(language: AnswerLanguage = AnswerLanguage.EN) -> Translati
             errors=[TranslationCorrection(
                 original='я сравнивать', corrected='я сравниваю',
                 comment='После «я» нужна личная форма глагола «сравниваю».',
-                error_type=TranslationErrorType.VERB_FORM,
+                error_type=TranslationErrorType.WORD_FORM,
             )],
         )
     return TranslationAnswerCheckResult(
@@ -28,7 +29,7 @@ def make_check_result(language: AnswerLanguage = AnswerLanguage.EN) -> Translati
         errors=[TranslationCorrection(
             original='I comparing', corrected='I am comparing',
             comment='В Present Continuous нужен вспомогательный глагол am.',
-            error_type=TranslationErrorType.PRESENT_CONTINUOUS,
+            error_type=TranslationErrorType.CONTINUOUS,
         )],
     )
 
@@ -45,7 +46,7 @@ class AITranslationAnswerTest(unittest.IsolatedAsyncioTestCase):
             return await check_translation_answer(
                 source_text='Сейчас я сравниваю цены.' if language == AnswerLanguage.RU else 'Now I am comparing prices.',
                 translation='Now I comparing prices.' if language == AnswerLanguage.RU else 'Сейчас я сравнивать цены.',
-                source_language=language, level='B1',
+                source_language=language, level='B1', error_types=[make_definition(code) for code in TranslationErrorType],
             )
 
     async def test_structured_check_receives_both_directions_and_user_level(self) -> None:
@@ -61,6 +62,7 @@ class AITranslationAnswerTest(unittest.IsolatedAsyncioTestCase):
                     'source_text': 'Сейчас я сравниваю цены.' if source == AnswerLanguage.RU else 'Now I am comparing prices.',
                     'learner_translation': 'Now I comparing prices.' if source == AnswerLanguage.RU else 'Сейчас я сравнивать цены.',
                     'source_language': source.value, 'target_language': target, 'level': 'B1',
+                    'error_types': [make_definition(code).prompt_data() for code in TranslationErrorType],
                 })
                 self.assertEqual(result, make_check_result(AnswerLanguage(target)))
 
@@ -98,18 +100,36 @@ class AITranslationAnswerTest(unittest.IsolatedAsyncioTestCase):
         valid = make_check_result().errors[0].model_dump()
         for replacement in (
             {'error_type': 'invented_rule'}, {'comment': ''},
-            {'original': ''}, {'corrected': ''}, {'corrected': valid['original']},
+            {'original': '', 'corrected': ''}, {'corrected': valid['original']},
         ):
             with self.subTest(replacement=replacement), self.assertRaises(ValidationError):
                 TranslationCorrection.model_validate(valid | replacement)
         omission = TranslationCorrection.model_validate(valid | {
-            'error_type': 'omission', 'original': '',
+            'error_type': 'M02', 'original': '',
         })
         addition = TranslationCorrection.model_validate(valid | {
-            'error_type': 'addition', 'corrected': '',
+            'error_type': 'M03', 'corrected': '',
         })
         self.assertEqual(omission.original, '')
         self.assertEqual(addition.corrected, '')
+
+    async def test_rejects_disabled_category_even_if_ai_uses_a_valid_enum_code(self):
+        with (
+            patch('ai.translation_answers.get_openai_client', return_value=self.client),
+            self.assertRaises(TranslationAnswerCheckError),
+        ):
+            await check_translation_answer(
+                source_text='Я сравниваю цены.', translation='Now I comparing prices.',
+                source_language=AnswerLanguage.RU, level='B1',
+                error_types=[make_definition(TranslationErrorType.ARTICLES)],
+            )
+
+    def test_extra_article_keeps_grammar_category_with_empty_replacement(self):
+        error = TranslationCorrection(
+            original='the', corrected='', comment='Перед my артикль не нужен.',
+            error_type=TranslationErrorType.ARTICLES,
+        )
+        self.assertEqual(error.error_type.value, 'G01')
 
 
 class TranslationTranscriptionPromptTest(unittest.IsolatedAsyncioTestCase):

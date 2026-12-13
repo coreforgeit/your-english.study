@@ -17,7 +17,7 @@ class TranslationPracticeErrorTest(unittest.IsolatedAsyncioTestCase):
         self.session.scalars = AsyncMock()
         self.result = MagicMock()
         self.types = [
-            TranslationErrorType.ARTICLES, TranslationErrorType.VERB_TENSE,
+            TranslationErrorType.ARTICLES, TranslationErrorType.PRESENT_SIMPLE,
             TranslationErrorType.PREPOSITIONS, TranslationErrorType.NOUN_NUMBER,
             TranslationErrorType.WORD_ORDER,
         ]
@@ -28,7 +28,9 @@ class TranslationPracticeErrorTest(unittest.IsolatedAsyncioTestCase):
         self.service = TranslationPracticeErrorService(self.session, self.redis)
 
     async def choose(self, user_id: int = 42, session_id: str = 'session'):
-        return await self.service.choose_for_user(user_id=user_id, session_id=session_id)
+        return await self.service.choose_for_user(
+            user_id=user_id, session_id=session_id, active_codes=set(TranslationErrorType),
+        )
 
     async def test_groups_user_errors_by_frequency_and_caches_only_top_five_types(self) -> None:
         with patch('api.services.translation_practice_errors.choice', return_value=self.types[3]) as choice:
@@ -50,10 +52,15 @@ class TranslationPracticeErrorTest(unittest.IsolatedAsyncioTestCase):
         connection.execute(
             'CREATE TABLE translation_answer_errors (id INTEGER PRIMARY KEY, user_id INTEGER, error_type TEXT)',
         )
+        connection.execute('CREATE TABLE translation_error_types (code TEXT PRIMARY KEY, is_active BOOLEAN)')
+        connection.executemany(
+            'INSERT INTO translation_error_types (code, is_active) VALUES (?, 1)',
+            [(code.value,) for code in TranslationErrorType],
+        )
         counts = [
             (TranslationErrorType.ARTICLES, 8), (TranslationErrorType.PREPOSITIONS, 7),
-            (TranslationErrorType.VERB_FORM, 6), (TranslationErrorType.WORD_CHOICE, 5),
-            (TranslationErrorType.VERB_TENSE, 4), (TranslationErrorType.NOUN_NUMBER, 3),
+            (TranslationErrorType.WORD_FORM, 6), (TranslationErrorType.WORD_CHOICE, 5),
+            (TranslationErrorType.PRESENT_SIMPLE, 4), (TranslationErrorType.NOUN_NUMBER, 3),
             (TranslationErrorType.PRONOUNS, 2),
         ]
         rows = [(42, error.value) for error, count in counts for _ in range(count)]
@@ -124,6 +131,23 @@ class TranslationPracticeErrorTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.choose(), TranslationErrorType.ARTICLES)
         stored = TranslationPracticeErrors.model_validate_json(self.redis.set.await_args.args[1])
         self.assertEqual(stored.error_types, [TranslationErrorType.ARTICLES])
+
+    async def test_disabling_cached_type_reloads_top_five_from_database(self):
+        self.redis.getex.return_value = TranslationPracticeErrors(error_types=self.types).model_dump_json()
+        self.result.all.return_value = [TranslationErrorType.PREPOSITIONS]
+        selected = await self.service.choose_for_user(
+            user_id=42, session_id='session', active_codes={TranslationErrorType.PREPOSITIONS},
+        )
+        self.assertEqual(selected, TranslationErrorType.PREPOSITIONS)
+        self.redis.delete.assert_awaited_once()
+        sql = str(self.session.scalars.await_args.args[0])
+        self.assertIn('translation_error_types.is_active IS true', sql)
+
+    async def test_empty_active_catalog_never_selects_cached_errors(self):
+        self.assertIsNone(await self.service.choose_for_user(
+            user_id=42, session_id='session', active_codes=set(),
+        ))
+        self.redis.getex.assert_not_awaited()
 
 
 if __name__ == '__main__':

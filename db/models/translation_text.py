@@ -26,6 +26,14 @@ class TranslationText(Base):
         ),
         index=True,
     )
+    practice_error_code: Mapped[str | None] = mapped_column(
+        sa.String(50),
+        sa.ForeignKey(
+            'translation_error_types.code',
+            name='fk_translation_texts_practice_error_code', ondelete='RESTRICT',
+        ),
+        index=True,
+    )
     language: Mapped[AnswerLanguage] = mapped_column(
         sa.Enum(
             AnswerLanguage,
@@ -39,6 +47,7 @@ class TranslationText(Base):
 
     language_level: Mapped['LanguageLevel'] = relationship()
     topic: Mapped['TranslationTopic | None'] = relationship()
+    practice_error: Mapped['TranslationErrorCategory | None'] = relationship()
 
     @property
     def level(self) -> str:

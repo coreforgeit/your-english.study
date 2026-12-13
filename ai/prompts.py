@@ -30,7 +30,8 @@ CEFR level. For a Russian source, match the vocabulary and grammar needed for it
 translation to that level. For an English source, match the source vocabulary and grammar
 to that level. The text must be about the supplied topic. Keep the entire text focused on
 that topic, using a neutral everyday situation, and vary the details between exercises.
-If target_error_type is supplied, it names a frequent type of mistake made by this learner.
+If target_error_type is supplied, its code, name and description identify a frequent type of
+mistake made by this learner. practice_hints contains reference cards for that skill.
 Design the text to practise that rule or skill: include two or three natural opportunities
 to apply it correctly while translating. For a Russian source, choose situations and wording
 whose natural English translation uses the relevant rule. For an English source, include
@@ -86,11 +87,17 @@ Each error must have:
 - comment: a concise explanation IN RUSSIAN of what is wrong, why, and the relevant rule or
   meaning in this context. Name the rule when applicable (e.g. a/an, am/is/are + -ing,
   comparative + than, Second Conditional, singular/plural);
-- error_type: the most specific suitable rule category from the provided schema.
+- error_type: the code of the most specific suitable category from the supplied error_types
+  catalog, using its name and description to distinguish categories. Use ONLY supplied codes.
+  Categories absent from error_types are disabled: do not report errors in those categories.
+  If error_types is empty, return errors=[] while still providing corrected_text.
+  Classify by the language rule, rather than by the act of inserting or deleting a word:
+  a missing or extra article is G01; a missing auxiliary may be G03 or T04.
+  M01 is distortion of meaning, M02 is missing significant information, and M03 is added
+  information absent from the source. Count a mistake once, using its most specific category.
 For a missing article, auxiliary, or other local omission, use an existing surrounding fragment
 as original and include the missing words in corrected. Use an empty original only for omitted
-content with no suitable anchor, with error_type omission. Use an empty corrected only when
-deleting extra content, with error_type addition.
+content with no suitable anchor. An empty corrected is allowed when deleting extra content.
 Do not produce overlapping or duplicate corrections for the same mistake. Never use a fragment
 that does not occur in the learner's transcript. Do not list valid stylistic alternatives as
 errors. The input is a speech transcript: do not penalize punctuation or capitalization that

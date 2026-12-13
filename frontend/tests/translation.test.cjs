@@ -9,7 +9,7 @@ const source = {
 };
 const result = {
   transcription: 'I comparing price.', corrected_text: 'I am comparing prices.',
-  errors: [{ original: 'I comparing', corrected: 'I am comparing', comment: 'Нужен am.', error_type: 'present_continuous' }],
+  errors: [{ original: 'I comparing', corrected: 'I am comparing', comment: 'Нужен am.', error_type: 'T04' }],
 };
 
 test('translation API sends source language, original text and audio according to OpenAPI', async () => {
@@ -41,6 +41,20 @@ test('translation API sends source language, original text and audio according t
   assert.equal(answer.transcription, result.transcription);
   assert.equal(answer.errors[0].comment, 'Нужен am.');
   assert.equal(api.translationAnswerSchema.safeParse({ ...result, errors: [{}] }).success, false);
+});
+
+test('translation schema preserves practice rule cards and excludes pronunciation', () => {
+  const api = load('src/features/translation/api/translationApi.ts', {
+    '@/shared/config': { BACKEND_URL: 'https://example.test' },
+  });
+  const practice = {
+    code: 'G01', name: 'Артикли', description: 'употребление артиклей a, an и the',
+    hints: [{ id: 1, hint: '<strong>A / an</strong>', order: 1 }],
+  };
+  const text = api.translationTextSchema.parse({ ...source, practice_error: practice });
+  assert.deepEqual(text.practice_error, practice);
+  assert.equal(text.hints[0].word, source.hints[0].word);
+  assert.equal(api.translationTextSchema.safeParse({ ...source, practice_error: { ...practice, code: 'P01' } }).success, false);
 });
 
 function mountSession(t, api) {

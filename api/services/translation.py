@@ -4,12 +4,20 @@ import sqlalchemy as sa
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 
 from ai.translation_text import generate_translation_text
 from api.services.translation_practice_errors import TranslationPracticeErrorService
+from api.services.translation_error_types import get_active_translation_error_types
 from api.services.user_settings import UserSettingsService
-from db.models import LanguageLevel, TranslationText, TranslationTextView, TranslationTopic, User
+from db.models import (
+    LanguageLevel,
+    TranslationErrorCategory,
+    TranslationText,
+    TranslationTextView,
+    TranslationTopic,
+    User,
+)
 from enums import AnswerLanguage, RedisKey
 from services.translation_text import TranslationTextContent
 from services.translation_topics import ensure_default_translation_topics
@@ -72,27 +80,33 @@ class TranslationService:
             language_level_grade=language_level_grade,
         )
         topic = await self._select_topic(user_id)
-        target_error = await TranslationPracticeErrorService(self.session, self.redis).choose_for_user(
-            user_id=user_id, session_id=session_id,
+        active_types = {error.code: error for error in await get_active_translation_error_types(self.session)}
+        target_code = await TranslationPracticeErrorService(self.session, self.redis).choose_for_user(
+            user_id=user_id, session_id=session_id, active_codes=set(active_types),
         )
+        target_error = active_types.get(target_code)
 
         viewed = sa.select(TranslationTextView.text_id).where(
             TranslationTextView.user_id == user_id,
         )
         statement = (
             sa.select(TranslationText)
-            .options(joinedload(TranslationText.language_level))
+            .options(
+                joinedload(TranslationText.language_level),
+                joinedload(TranslationText.practice_error).selectinload(TranslationErrorCategory.hints),
+            )
             .where(
                 TranslationText.level_id == level.id,
                 TranslationText.language == language,
                 TranslationText.topic_id == topic.id,
+                TranslationText.practice_error_code.is_(None),
                 TranslationText.id.not_in(viewed),
             )
             .order_by(sa.func.random())
             .limit(1)
         )
-        # Stored texts have no practice-rule metadata. Generate a targeted text
-        # when needed instead of returning one that may not train the chosen rule.
+        # Targeted requests generate a new exercise; general requests reuse only
+        # texts without a target rule.
         while target_error is None and (text := await self.session.scalar(statement)) is not None:
             if await self._claim_and_remember(user_id, text):
                 return text
@@ -110,7 +124,17 @@ class TranslationService:
             language_level=level,
             language=language,
             topic=topic,
+            practice_error_code=target_error.code.value if target_error is not None else None,
         )
+        # Load the relationship explicitly; response serialization must not trigger async lazy loading.
+        if target_error is None:
+            text.practice_error = None
+        else:
+            text.practice_error = await self.session.scalar(
+                sa.select(TranslationErrorCategory)
+                .options(selectinload(TranslationErrorCategory.hints))
+                .where(TranslationErrorCategory.code == target_error.code),
+            )
         self.session.add(text)
         await self.session.flush()
         await self._claim_and_remember(user_id, text)

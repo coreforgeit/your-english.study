@@ -45,6 +45,9 @@ class TranslationAnswerServiceTest(unittest.IsolatedAsyncioTestCase):
         self.session = MagicMock(spec=AsyncSession)
         self.session.get = AsyncMock()
         self.session.scalar = AsyncMock(return_value=LanguageLevel(id=3, name='B1', grade=3))
+        catalog_result = MagicMock()
+        catalog_result.all.return_value = []
+        self.session.scalars.return_value = catalog_result
         self.service = TranslationAnswerService(self.session)
 
     async def process(self, request=None, grade=3):
@@ -80,6 +83,7 @@ class TranslationAnswerServiceTest(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn('vocabulary exercise', transcribe.await_args.kwargs['prompt'])
                 check.assert_awaited_once_with(
                     source_text=request.payload.source_text, translation=transcript, source_language=source, level='B1',
+                    error_types=[],
                 )
 
     async def test_validates_stored_id_text_and_language_before_transcription(self) -> None:
@@ -144,7 +148,7 @@ class TranslationAnswerRouterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.model_dump(mode='json')['data'], make_response().model_dump(mode='json'))
         payload = RecordTranslationErrorsTask.model_validate(enqueue.await_args.kwargs['payload'])
         self.assertEqual((payload.user_id, payload.text_id), (42, 7))
-        self.assertEqual(payload.errors[0].error_type, TranslationErrorType.PRESENT_CONTINUOUS)
+        self.assertEqual(payload.errors[0].error_type, TranslationErrorType.CONTINUOUS)
         self.service.process.assert_awaited_once_with(
             payload=make_request().payload, audio_file=make_request().audio_file,
             user_id=42, language_level_grade=3,

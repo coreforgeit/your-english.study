@@ -15,10 +15,8 @@ class TranslationCorrection(BaseModel):
 
     @model_validator(mode='after')
     def validate_correction(self) -> Self:
-        if not self.original and self.error_type != TranslationErrorType.OMISSION:
-            raise ValueError('Only an omission may have an empty original fragment')
-        if not self.corrected and self.error_type != TranslationErrorType.ADDITION:
-            raise ValueError('Only an addition may have an empty correction')
+        # The category describes the rule, not whether the correction inserts or deletes text.
+        # For example, removing an extra article must stay G01 rather than M03.
         if self.original == self.corrected:
             raise ValueError('A correction must change the fragment')
         return self

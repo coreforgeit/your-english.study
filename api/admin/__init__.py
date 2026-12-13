@@ -7,6 +7,7 @@ from api.admin.session import ADMIN_SESSION_MAX_AGE, AdminSessionMiddleware
 from api.admin.views import (
     RecordAdminView,
     StatusEditableAdminView,
+    TranslationErrorTypeAdminView,
     UserAdminView,
     WordAdminView,
 )
@@ -17,6 +18,8 @@ from db.models import (
     LearnedWord,
     TextModelUsage,
     TranslationAnswerError,
+    TranslationErrorCategory,
+    TranslationErrorHint,
     TranslationText,
     TranslationTextView,
     TranslationTopic,
@@ -67,12 +70,16 @@ def setup_admin(app: FastAPI, config: Settings) -> None:
         (WordRepetitionAnswer, 'Ответы на повторения'),
         (AnswerError, 'Ошибки в словах'),
         (TranslationTopic, 'Темы переводов'),
+        (TranslationErrorCategory, 'Типы ошибок перевода'),
+        (TranslationErrorHint, 'Подсказки по ошибкам перевода'),
         (TranslationText, 'Тексты для перевода'),
         (TranslationTextView, 'Просмотры текстов'),
         (TranslationAnswerError, 'Ошибки в переводах'),
         (TextModelUsage, 'Использование AI'),
     ):
-        if model is WordEn:
+        if model is TranslationErrorCategory:
+            view_type = TranslationErrorTypeAdminView
+        elif model is WordEn:
             view_type = WordAdminView
         elif model is LearnedWord:
             view_type = StatusEditableAdminView

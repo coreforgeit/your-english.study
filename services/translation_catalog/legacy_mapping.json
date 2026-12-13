@@ -1,0 +1,20 @@
+{
+  "articles": {"code": "G01", "approximate": false},
+  "word_choice": {"code": "V01", "approximate": false},
+  "comparatives": {"code": "G11", "approximate": false},
+  "present_continuous": {"code": "T04", "approximate": false},
+  "noun_number": {"code": "G05", "approximate": false},
+  "prepositions": {"code": "G02", "approximate": false},
+  "second_conditional": {"code": "S05", "approximate": false},
+  "conditionals": {"code": "S05", "approximate": false},
+  "verb_tense": {"code": "T01", "approximate": true, "reason": "Общий старый тип без указания времени. Present Simple выбран как базовая категория; точное время из одного старого кода восстановить нельзя."},
+  "verb_form": {"code": "V05", "approximate": true, "reason": "Общий старый тип формы глагола перенесён в категорию форм слов. Для выделения герундия или неправильных глаголов нужна повторная классификация контекста."},
+  "agreement": {"code": "G04", "approximate": false},
+  "pronouns": {"code": "G07", "approximate": false},
+  "word_order": {"code": "S01", "approximate": false},
+  "sentence_structure": {"code": "S04", "approximate": true, "reason": "Ближайшая общая категория структуры предложения; старый код также мог включать вопросы и отрицания."},
+  "spelling": {"code": "V01", "approximate": true, "reason": "В новом справочнике нет орфографии. Выбран ближайший лексический тип, а не произношение, которое нельзя оценить по расшифровке."},
+  "omission": {"code": "M02", "approximate": true, "reason": "Старый пропуск мог обозначать грамматический элемент или информацию. Новый тип относится к значимой информации."},
+  "addition": {"code": "M03", "approximate": true, "reason": "Старое добавление могло обозначать лишний грамматический элемент или информацию. Новый тип относится к отсутствующей в оригинале информации."},
+  "other": {"code": "M01", "approximate": true, "reason": "В новом справочнике нет категории прочее. Искажение смысла используется как приблизительное соответствие для старой неклассифицированной ошибки."}
+}

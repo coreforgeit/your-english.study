@@ -8,6 +8,7 @@ from ai.errors import TranslationAnswerCheckError
 from ai.prompts import TRANSLATION_ANSWER_CHECK_PROMPT
 from enums import AIRequestInitiator, AIRequestScenario, AnswerLanguage, TextModel
 from services.translation_answer import TranslationAnswerCheckResult
+from services.translation_error_types import TranslationErrorDefinition
 from task_queue.tasks import save_text_model_usage
 
 
@@ -17,6 +18,7 @@ async def check_translation_answer(
     translation: str,
     source_language: AnswerLanguage,
     level: str,
+    error_types: list[TranslationErrorDefinition],
 ) -> TranslationAnswerCheckResult:
     target_language = (
         AnswerLanguage.EN if source_language == AnswerLanguage.RU else AnswerLanguage.RU
@@ -35,6 +37,7 @@ async def check_translation_answer(
                         'source_language': source_language.value,
                         'target_language': target_language.value,
                         'level': level,
+                        'error_types': [error.prompt_data() for error in error_types],
                     }, ensure_ascii=False),
                 },
             ],
@@ -61,6 +64,9 @@ async def check_translation_answer(
     result = response.output_parsed
     if result is None:
         raise TranslationAnswerCheckError('ИИ не вернул структурированную проверку перевода')
+    active_codes = {error.code for error in error_types}
+    if any(error.error_type not in active_codes for error in result.errors):
+        raise TranslationAnswerCheckError('ИИ вернул отключённый тип ошибки перевода')
     if any(error.original and error.original not in translation for error in result.errors):
         raise TranslationAnswerCheckError('ИИ вернул исправление отсутствующего фрагмента')
     return result
