@@ -9,12 +9,9 @@ import StartDialog from '@/shared/components/StartDialog.vue';
 const {
   showStartDialog, text, answer, recordedAudio, isLoading, isChecking, isBusy, errorMessage,
   isRecording, isStartingRecording, recordingAnalyser,
+  localTranscription, isPreparingLocal, isFinishingLocal, liveTranscript, canSubmitRecording,
   generateText, startRecording, finishRecording, stopRecording, deleteRecording, submitRecording,
 } = useTranslationSession();
-
-// TODO: Подумать, как использовать обратный перевод. generateText(language)
-// поддерживает оба направления, но этот экран пока запрашивает только русский текст.
-const generateRussianText = () => generateText('ru');
 
 const showRecordingPanel = computed(() => !showStartDialog.value && !!text.value && !answer.value && !isLoading.value);
 const recordingPanel = ref<HTMLElement | null>(null);
@@ -43,12 +40,24 @@ watch(recordingPanel, (panel, _previous, onCleanup) => {
       title="Начнём переводить?"
       description="Получите текст с подсказками и переведите его голосом."
       button-label="Получить текст для перевода"
-      @start="generateRussianText()"
+      @start="generateText()"
     />
     <header class="translation-heading">
       <h1>Перевод</h1>
       <p>Перевод с русского на английский голосом</p>
     </header>
+
+    <section v-if="!showStartDialog" class="translation-options" aria-label="Настройки перевода">
+      <label class="translation-local-toggle">
+        <input v-model="localTranscription" type="checkbox" role="switch" :disabled="isBusy" />
+        Расшифровка в браузере
+      </label>
+      <small v-if="localTranscription">
+        Расшифровка на устройстве. При первом запуске потребуется загрузить около 35 МБ.
+        <a href="https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b" target="_blank" rel="noopener noreferrer">Исходники TinyASR (GPL)</a>
+      </small>
+      <small v-else>Расшифровка через API.</small>
+    </section>
 
     <TranslationPracticeRule
       v-if="!showStartDialog" :key="text?.id ?? 'pending'"
@@ -65,9 +74,9 @@ watch(recordingPanel, (panel, _previous, onCleanup) => {
       <section class="translation-card translation-source" aria-labelledby="translation-source-title">
         <div class="translation-card-heading">
           <h2 id="translation-source-title">Текст <span class="translation-level">{{ text.level }}</span></h2>
-          <span class="translation-language">{{ text.language === 'ru' ? 'RU' : 'ENG' }}</span>
+          <span class="translation-language">RU</span>
         </div>
-        <p class="translation-paragraph" :lang="text.language">{{ text.text }}</p>
+        <p class="translation-paragraph" lang="ru">{{ text.text }}</p>
       </section>
 
       <section v-if="!answer && text.hints.length" class="translation-card" aria-labelledby="translation-hints-title">
@@ -92,20 +101,25 @@ watch(recordingPanel, (panel, _previous, onCleanup) => {
         </div>
       </section>
 
+      <section v-if="localTranscription && liveTranscript && !answer" class="translation-card">
+        <h2>{{ isRecording || isFinishingLocal ? 'Черновик расшифровки' : 'Расшифровка на устройстве' }}</h2>
+        <p class="translation-paragraph" lang="en">{{ liveTranscript }}</p>
+      </section>
+
       <div v-if="isChecking" class="translation-status" role="status">
         <span class="answer-check-spinner" aria-hidden="true" />
         <p>Проверяю перевод…</p>
-        <small>Расшифровываем запись и разбираем ответ.</small>
+        <small>{{ localTranscription ? 'Разбираем ответ.' : 'Расшифровываем запись и разбираем ответ.' }}</small>
       </div>
 
       <div v-if="answer" class="translation-results" aria-live="polite">
         <section class="translation-card">
           <h2>Ваш вариант</h2>
-          <p class="translation-paragraph" :lang="text.language === 'ru' ? 'en' : 'ru'">{{ answer.transcription }}</p>
+          <p class="translation-paragraph" lang="en">{{ answer.transcription }}</p>
         </section>
         <section class="translation-card translation-correct">
           <h2>Правильный вариант</h2>
-          <p class="translation-paragraph" :lang="text.language === 'ru' ? 'en' : 'ru'">{{ answer.corrected_text }}</p>
+          <p class="translation-paragraph" lang="en">{{ answer.corrected_text }}</p>
         </section>
         <section class="translation-card">
           <h2>{{ answer.errors.length ? 'Что поправить' : 'Отличная работа!' }}</h2>
@@ -137,8 +151,11 @@ watch(recordingPanel, (panel, _previous, onCleanup) => {
           {{ isRecording
             ? 'Идёт запись · автоотправка после 20 с тишины'
             : isChecking ? 'Проверяем перевод…'
-              : isStartingRecording ? 'Включаем микрофон…'
-                : recordedAudio ? 'Запись готова к отправке' : 'Переведите текст голосом' }}
+              : isPreparingLocal ? 'Готовим модель распознавания…'
+                : isFinishingLocal ? 'Завершаем расшифровку…'
+                  : isStartingRecording ? 'Включаем микрофон…'
+                    : canSubmitRecording ? 'Ответ готов к отправке'
+                      : recordedAudio ? 'Запишите ответ заново или отправьте запись через API' : 'Переведите текст голосом' }}
         </p>
         <div class="translation-recording-controls" role="group" aria-label="Управление записью">
           <button
@@ -152,21 +169,21 @@ watch(recordingPanel, (panel, _previous, onCleanup) => {
           </button>
           <button
             type="button" class="translation-button translation-primary"
-            :disabled="!isRecording && (!recordedAudio || isBusy)"
+            :disabled="!isRecording && (!canSubmitRecording || isBusy)"
             @click="isRecording ? finishRecording() : submitRecording()"
           >
             <Send :size="20" /> Отправить
           </button>
           <button
             type="button" class="translation-button translation-secondary translation-delete-recording"
-            :disabled="(!isRecording && !recordedAudio) || isChecking || isStartingRecording"
+            :disabled="!isRecording && (!recordedAudio || isBusy)"
             aria-label="Удалить запись" title="Удалить запись" @click="deleteRecording"
           >
             <Trash2 :size="20" />
           </button>
         </div>
       </section>
-      <button type="button" class="translation-button translation-secondary" :disabled="isBusy" @click="generateRussianText()">
+      <button type="button" class="translation-button translation-secondary" :disabled="isBusy" @click="generateText()">
         <RefreshCw :size="18" /> {{ text ? 'Создать другой текст' : 'Получить текст' }}
       </button>
     </footer>
@@ -195,6 +212,21 @@ watch(recordingPanel, (panel, _previous, onCleanup) => {
   margin: 0;
   font-size: 14px;
   color: var(--color-text-muted);
+}
+.translation-options {
+  display: grid;
+  gap: 8px;
+  color: var(--color-text-muted);
+}
+.translation-local-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--color-text);
+}
+.translation-local-toggle input {
+  accent-color: var(--color-accent);
 }
 .translation-card {
   min-width: 0;

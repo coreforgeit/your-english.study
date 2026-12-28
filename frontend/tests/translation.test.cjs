@@ -57,13 +57,14 @@ test('translation schema preserves practice rule cards and excludes pronunciatio
   assert.equal(api.translationTextSchema.safeParse({ ...source, practice_error: { ...practice, code: 'P01' } }).success, false);
 });
 
-function mountSession(t, api) {
+function mountSession(t, api, engine = {}) {
   let completeRecording;
   const completions = [];
   const isRecording = vue.ref(false);
   const recorder = {
     isRecording, isStartingRecording: vue.ref(false), recordingAnalyser: vue.ref(null),
-    startRecording: async (callback) => {
+    startRecording: async (callback, capture) => {
+      if (capture) await capture({});
       completeRecording = callback;
       completions.push(callback);
       isRecording.value = true;
@@ -77,6 +78,7 @@ function mountSession(t, api) {
   const { useTranslationSession } = load('src/features/translation/composables/useTranslationSession.ts', {
     '@/shared/config': { BACKEND_URL: 'https://example.test' },
     '@/features/translation/api/translationApi': api,
+    '@/features/translation/asr/tinyAsr': engine,
     '@/shared/audio/useAudioRecorder': { useAudioRecorder: (limits) => {
       assert.equal(limits.silenceDurationMs, 20_000);
       return recorder;
@@ -101,6 +103,62 @@ function mountSession(t, api) {
 async function flush() {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
+
+test('Russian exercise with browser transcription shows partial English and sends only the final transcript', async (t) => {
+  const payloads = [];
+  let release;
+  class TinyAsr {
+    constructor(onDraft) { this.onDraft = onDraft; }
+    async start(language) { assert.equal(language, 'en'); }
+    async capture() { this.onDraft('I compare'); }
+    finish() { return new Promise((resolve) => { release = resolve; }); }
+    dispose() {}
+  }
+  const h = mountSession(t, {
+    fetchTranslationText: async (language) => { assert.equal(language, 'ru'); return source; },
+    checkTranslationAnswer: async () => assert.fail('audio must stay on the device'),
+    checkTranslationTranscript: async (exercise, transcription) => {
+      payloads.push({ exercise, transcription });
+      return { ...result, transcription };
+    },
+  }, { TinyAsr });
+  await h.state.generateText();
+  h.state.localTranscription.value = true;
+  await h.state.startRecording();
+  assert.equal(h.state.liveTranscript.value, 'I compare');
+  h.state.finishRecording();
+  assert.equal(h.state.isFinishingLocal.value, true);
+  assert.deepEqual(payloads, []);
+  release('I compare prices.');
+  await flush();
+  assert.deepEqual(payloads, [{ exercise: source, transcription: 'I compare prices.' }]);
+});
+
+test('a failed local transcript keeps the audio until the user explicitly chooses API', async (t) => {
+  class TinyAsr {
+    async start() {}
+    async capture() {}
+    async finish() { throw new Error('worker failed'); }
+    dispose() {}
+  }
+  const uploaded = [];
+  const h = mountSession(t, {
+    fetchTranslationText: async () => source,
+    checkTranslationTranscript: async () => assert.fail('no local transcript'),
+    checkTranslationAnswer: async (_text, blob) => { uploaded.push(await blob.text()); return result; },
+  }, { TinyAsr });
+  await h.state.generateText();
+  h.state.localTranscription.value = true;
+  await h.state.startRecording();
+  h.state.finishRecording();
+  await flush();
+  assert.deepEqual(uploaded, []);
+  assert.equal(h.state.canSubmitRecording.value, false);
+  assert.ok(h.state.recordedAudio.value);
+  h.state.localTranscription.value = false;
+  await h.state.submitRecording();
+  assert.deepEqual(uploaded, ['voice']);
+});
 
 test('opening or reopening translation shows the start dialog without requesting text', async (t) => {
   let requests = 0;
@@ -176,8 +234,8 @@ test('voice answer shows checking state, retains source and displays backend res
   await h.state.startRecording();
   h.state.finishRecording();
   assert.equal(h.state.isChecking.value, true);
-  await h.state.generateText('en');
-  assert.equal(h.state.sourceLanguage.value, 'ru');
+  await h.state.generateText();
+  assert.equal(h.state.text.value.language, 'ru');
   resolveAnswer(result);
   await flush();
   assert.equal(h.state.text.value.id, 17);
@@ -185,10 +243,14 @@ test('voice answer shows checking state, retains source and displays backend res
   assert.equal(h.state.recordedAudio.value, null);
 });
 
-test('failed check keeps audio for retry; new language clears the previous answer', async (t) => {
+test('failed check keeps audio for retry; a new Russian exercise clears the previous answer', async (t) => {
   let attempts = 0;
+  let nextId = source.id;
   const h = mountSession(t, {
-    fetchTranslationText: async (language) => ({ ...source, language }),
+    fetchTranslationText: async (language) => {
+      assert.equal(language, 'ru');
+      return { ...source, id: nextId++ };
+    },
     checkTranslationAnswer: async () => {
       if (++attempts === 1) throw new Error('network');
       return result;
@@ -203,8 +265,8 @@ test('failed check keeps audio for retry; new language clears the previous answe
   await h.state.submitRecording();
   assert.equal(attempts, 2);
   assert.ok(h.state.answer.value);
-  await h.state.generateText('en');
-  assert.equal(h.state.sourceLanguage.value, 'en');
+  await h.state.generateText();
+  assert.equal(h.state.text.value.id, source.id + 1);
   assert.equal(h.state.answer.value, null);
 });
 

@@ -235,3 +235,34 @@ class TranslationAnswerRouterTest(unittest.IsolatedAsyncioTestCase):
                 files={'audio_file': ('answer.webm', b'audio', 'audio/webm')},
             )
         self.assertEqual(response.status_code, 401)
+
+    async def test_json_transcript_uses_existing_checker_and_records_errors(self) -> None:
+        app = FastAPI()
+        app.include_router(router, prefix='/api')
+        app.dependency_overrides[get_session] = lambda: self.session
+        self.session.get.return_value = TranslationText(id=7, language=AnswerLanguage.EN, text='I compare prices.')
+        self.session.scalar.return_value = LanguageLevel(id=3, name='B1', grade=3)
+        self.session.scalars.return_value = MagicMock()
+        self.session.scalars.return_value.all.return_value = []
+        payload = {'text_id': 7, 'source_text': 'I compare prices.', 'language': 'en',
+                   'transcription': ' Я сравнивать цены. '}
+        endpoint = '/api/telegram-app/translation/answer/transcript'
+        with (
+            patch('api.services.translation_answer.get_openai_client') as transcription_client,
+            patch('api.services.translation_answer.check_translation_answer', new_callable=AsyncMock,
+                  return_value=make_check_result(AnswerLanguage.RU)) as check,
+            patch('api.routers.translation.record_translation_errors.kiq', new_callable=AsyncMock) as enqueue,
+        ):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+                self.assertEqual((await client.post(endpoint, json=payload)).status_code, 401)
+                app.dependency_overrides[get_current_telegram_user] = lambda: self.user
+                self.assertEqual((await client.post(endpoint, json=payload | {'transcription': ' '})).status_code, 422)
+                self.assertEqual((await client.post(endpoint, json=payload | {'source_text': 'Other text'})).status_code, 422)
+                response = await client.post(endpoint, json=payload)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()['data']['transcription'], 'Я сравнивать цены.')
+            transcription_client.assert_not_called()
+            check.assert_awaited_once_with(source_text='I compare prices.', translation='Я сравнивать цены.',
+                                           source_language=AnswerLanguage.EN, level='B1', error_types=[])
+            task = RecordTranslationErrorsTask.model_validate(enqueue.await_args.kwargs['payload'])
+            self.assertEqual((task.user_id, task.text_id), (42, 7))

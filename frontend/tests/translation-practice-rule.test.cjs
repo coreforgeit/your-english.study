@@ -87,30 +87,3 @@ test('hint formatting preserves rule markup and escapes tags with executable att
     assert.ok(formatPracticeHint(html).includes('&lt;'));
   }
 });
-
-test('the translation screen requests Russian even when the retained session direction is English', async (t) => {
-  const calls = [];
-  const component = load('src/views/TranslationView.vue', {
-    '@lucide/vue': {},
-    '@/features/translation/composables/useTranslationSession': {
-      useTranslationSession: () => ({
-        sourceLanguage: vue.ref('en'), showStartDialog: vue.ref(true), text: vue.ref(null),
-        answer: vue.ref(null), isLoading: vue.ref(false),
-        generateText: async (language) => { calls.push(language); },
-      }),
-    },
-  }).default;
-  const renderer = vue.createRenderer({
-    createComment: () => ({}), insert() {}, remove() {}, parentNode: () => null, nextSibling: () => null,
-  });
-  let state;
-  const app = renderer.createApp({ setup() {
-    state = component.setup({}, { expose() {} });
-    return () => null;
-  } });
-  app.mount({});
-  t.after(() => app.unmount());
-  await state.generateRussianText();
-  await state.generateRussianText();
-  assert.deepEqual(calls, ['ru', 'ru']);
-});

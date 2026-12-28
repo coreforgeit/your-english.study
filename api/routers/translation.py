@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Awaitable
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -24,6 +25,7 @@ from api.schemas.translation import (
     TranslationAnswerData,
     TranslationTextRead,
     TranslationTextRequest,
+    TranslationTranscriptRequest,
     WordTranslationData,
     WordTranslationRequest,
 )
@@ -103,13 +105,34 @@ async def answer_translation(
     current_user: CurrentTelegramUser = Depends(get_current_telegram_user),
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[TranslationAnswerData]:
+    return await _check_and_record_answer(
+        request.payload.text_id, current_user.id,
+        TranslationAnswerService(session).process(
+            payload=request.payload, audio_file=request.audio_file,
+            user_id=current_user.id, language_level_grade=current_user.language_level,
+        ),
+    )
+
+
+@router.post('/answer/transcript', response_model=ApiResponse[TranslationAnswerData])
+async def answer_translation_transcript(
+    payload: TranslationTranscriptRequest,
+    current_user: CurrentTelegramUser = Depends(get_current_telegram_user),
+    session: AsyncSession = Depends(get_session),
+) -> ApiResponse[TranslationAnswerData]:
+    return await _check_and_record_answer(
+        payload.text_id, current_user.id,
+        TranslationAnswerService(session).process_transcript(
+            payload=payload, user_id=current_user.id, language_level_grade=current_user.language_level,
+        ),
+    )
+
+
+async def _check_and_record_answer(
+    text_id: int, user_id: int, check: Awaitable[TranslationAnswerData],
+) -> ApiResponse[TranslationAnswerData]:
     try:
-        result = await TranslationAnswerService(session).process(
-            payload=request.payload,
-            audio_file=request.audio_file,
-            user_id=current_user.id,
-            language_level_grade=current_user.language_level,
-        )
+        result = await check
     except TranslationTextNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -136,7 +159,7 @@ async def answer_translation(
             detail='Audio transcription failed',
         ) from exc
     except TranslationAnswerCheckError as exc:
-        logger.warning(f'Не удалось проверить перевод: text_id={request.payload.text_id}')
+        logger.warning(f'Не удалось проверить перевод: text_id={text_id}')
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail='Translation check failed',
@@ -150,8 +173,8 @@ async def answer_translation(
     if result.errors:
         task = RecordTranslationErrorsTask(
             answer_id=uuid4(),
-            user_id=current_user.id,
-            text_id=request.payload.text_id,
+            user_id=user_id,
+            text_id=text_id,
             errors=result.errors,
         )
         try:
@@ -159,7 +182,7 @@ async def answer_translation(
         except SendTaskError as exc:
             logger.error(
                 f'Не удалось отправить ошибки перевода в очередь: '
-                f'text_id={request.payload.text_id}',
+                f'text_id={text_id}',
             )
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

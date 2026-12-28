@@ -40,6 +40,10 @@ class TranslationAnswerData(BaseModel):
     errors: list[TranslationCorrection]
 
 
+class TranslationTranscriptRequest(TranslationAnswerRequest):
+    transcription: str = Field(min_length=1, max_length=10000)
+
+
 class WordTranslationRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
 

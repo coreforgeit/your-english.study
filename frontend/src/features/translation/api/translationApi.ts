@@ -58,3 +58,13 @@ export async function checkTranslationAnswer(text: TranslationText, audio: Blob,
   });
   return response.data;
 }
+
+export async function checkTranslationTranscript(text: TranslationText, transcription: string, signal?: AbortSignal) {
+  const response = await apiRequest('/api/telegram-app/translation/answer/transcript',
+    z.object({ data: translationAnswerSchema }), {
+      method: 'POST', json: {
+        text_id: text.id, source_text: text.text, language: text.language, transcription,
+      }, signal,
+    });
+  return response.data;
+}
