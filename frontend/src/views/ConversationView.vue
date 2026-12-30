@@ -7,8 +7,8 @@ import { readAudioLevel } from '@/shared/audio/useAudioRecorder';
 import StartDialog from '@/shared/components/StartDialog.vue';
 
 const {
-  phase, automatic, error, playbackAnalyser, recordingAnalyser,
-  isRecording, isStartingRecording, isPaused, start, stop, togglePause, send,
+  phase, automatic, error, playbackAnalyser, recordingAnalyser, canReplay,
+  isRecording, isStartingRecording, isPaused, start, stop, startRecording, togglePause, send, replay,
 } = useConversation();
 
 const analyser = computed(() => playbackAnalyser.value ?? (isPaused.value ? null : recordingAnalyser.value));
@@ -16,6 +16,7 @@ const orbScale = ref(1);
 const status = computed(() => {
   if (phase.value === 'waiting') return 'Собеседник готовит ответ…';
   if (phase.value === 'playing') return 'Собеседник говорит';
+  if (phase.value === 'ready') return 'Начните запись, когда будете готовы';
   if (isPaused.value) return 'Запись на паузе';
   if (isStartingRecording.value) return 'Включаем микрофон…';
   return 'Говорите';
@@ -58,14 +59,28 @@ watch(analyser, (current, _previous, onCleanup) => {
           <input v-model="automatic" type="checkbox" role="switch" />
           Автоматическая отправка
         </label>
-        <div v-if="!automatic && phase === 'listening'" class="conversation-actions">
+        <div class="conversation-actions">
           <Button
-            :label="isPaused ? 'Продолжить запись' : 'Приостановить запись'"
-            severity="secondary"
-            :disabled="!isRecording"
-            @click="togglePause"
+            v-if="!automatic && phase === 'ready'"
+            label="Начать запись"
+            @click="startRecording"
           />
-          <Button label="Отправить" :disabled="!isRecording" @click="send" />
+          <template v-else-if="!automatic && phase === 'listening'">
+            <Button
+              :label="isPaused ? 'Продолжить запись' : 'Приостановить запись'"
+              severity="secondary"
+              :disabled="!isRecording"
+              @click="togglePause"
+            />
+            <Button label="Отправить" :disabled="!isRecording" @click="send" />
+          </template>
+          <Button
+            label="Повторить"
+            aria-label="Повторить последнюю реплику"
+            severity="secondary"
+            :disabled="!canReplay"
+            @click="replay"
+          />
         </div>
         <Button label="Остановить разговор" severity="secondary" @click="stop" />
       </div>

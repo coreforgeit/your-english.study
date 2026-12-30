@@ -178,6 +178,7 @@ test('conversation plays the opener before recording and sends after five second
   assert.equal(h.state.phase.value, 'playing');
   assert.equal(h.recorders.length, 0);
   assert.equal(h.requests[0][1].body, undefined);
+  h.state.automatic.value = true;
   h.replies[0].onended();
   await new Promise(setImmediate);
   assert.equal(h.recorders[0].state, 'recording');
@@ -208,12 +209,18 @@ test('conversation plays the opener before recording and sends after five second
   assert.equal(h.recorders.length, 1);
 });
 
-test('conversation manual mode keeps a paused recording and allows sending it from pause', async (t) => {
+test('conversation waits for manual recording after each reply and sends a paused recording', async (t) => {
   const h = mountPractice(t, { conversation: true });
   await h.state.start();
-  h.state.automatic.value = false;
+  assert.equal(h.state.automatic.value, false);
   h.replies[0].onended();
-  await new Promise(setImmediate);
+  await h.tick(35_000);
+  assert.equal(h.state.phase.value, 'ready');
+  assert.equal(h.recorders.length, 0);
+  assert.equal(h.requests.length, 1);
+
+  await h.state.startRecording();
+  assert.equal(h.recorders[0].state, 'recording');
   h.frame(160);
   h.frame(128);
   await h.tick(5_000);
@@ -228,14 +235,26 @@ test('conversation manual mode keeps a paused recording and allows sending it fr
   await new Promise(setImmediate);
   assert.equal(h.requests.length, 2);
   assert.equal(await h.requests[1][1].body.get('audio_file').text(), 'voice');
+  h.replies[1].onended();
+  assert.equal(h.state.phase.value, 'ready');
+  assert.equal(h.recorders.length, 1);
+  assert.equal(h.track.enabled, false);
+
+  h.state.replay();
+  assert.equal(h.state.phase.value, 'playing');
+  assert.equal(h.replies[2].buffer, h.replies[1].buffer);
+  assert.notEqual(h.replies[2].buffer, h.replies[0].buffer);
+  h.replies[2].onended();
+  assert.equal(h.state.phase.value, 'ready');
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.recorders.length, 1);
 });
 
 test('conversation manual mode sends after thirty seconds of silence', async (t) => {
   const h = mountPractice(t, { conversation: true });
   await h.state.start();
-  h.state.automatic.value = false;
   h.replies[0].onended();
-  await new Promise(setImmediate);
+  await h.state.startRecording();
   h.frame(160);
   h.frame(128);
   await h.tick(29_999);
@@ -245,6 +264,36 @@ test('conversation manual mode sends after thirty seconds of silence', async (t)
   h.frame(128);
   await new Promise(setImmediate);
   assert.equal(h.requests.length, 2);
+});
+
+test('conversation can enable automatic mode while ready and replay without losing the current recording', async (t) => {
+  const h = mountPractice(t, { conversation: true });
+  await h.state.start();
+  h.replies[0].onended();
+  h.state.automatic.value = true;
+  await new Promise(setImmediate);
+  h.frame(160);
+
+  h.state.replay();
+  assert.equal(h.recorders[0].state, 'paused');
+  assert.equal(h.track.enabled, false);
+  assert.equal(h.replies[1].buffer, h.replies[0].buffer);
+  await h.tick(10_000);
+  assert.equal(h.requests.length, 1);
+  h.replies[1].onended();
+  assert.equal(h.recorders[0].state, 'recording');
+  assert.equal(h.track.enabled, true);
+  assert.equal(h.recorders.length, 1);
+
+  h.frame(128);
+  await h.tick(5_000);
+  h.frame(128);
+  await new Promise(setImmediate);
+  assert.equal(h.requests.length, 2);
+
+  h.state.stop();
+  await h.state.start();
+  assert.equal(h.state.automatic.value, false);
 });
 
 test('silence still stops early and cancels the duration timer', async (t) => {

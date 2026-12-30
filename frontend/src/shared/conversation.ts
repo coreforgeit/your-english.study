@@ -1,1 +1,1 @@
-export type ConversationPhase = 'idle' | 'waiting' | 'playing' | 'listening';
+export type ConversationPhase = 'idle' | 'waiting' | 'playing' | 'ready' | 'listening';

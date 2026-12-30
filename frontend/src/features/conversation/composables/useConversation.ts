@@ -1,4 +1,4 @@
-import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 
 import { requestConversationTurn } from '@/features/conversation/api/conversationApi';
 import { getApiErrorMessage } from '@/shared/api/client';
@@ -6,11 +6,11 @@ import { useAudioRecorder } from '@/shared/audio/useAudioRecorder';
 import type { ConversationPhase } from '@/shared/conversation';
 import { APP_LIMITS } from '@/shared/limits';
 
-type ConversationRun = { context: AudioContext; controller: AbortController };
+type ConversationRun = { context: AudioContext; controller: AbortController; lastReply: AudioBuffer | null };
 
 export function useConversation() {
   const phase = ref<ConversationPhase>('idle');
-  const automatic = ref(true);
+  const automatic = ref(false);
   const error = ref<string | null>(null);
   const playbackAnalyser = shallowRef<AnalyserNode | null>(null);
   let currentRun: ConversationRun | null = null;
@@ -20,6 +20,8 @@ export function useConversation() {
     ...recording,
     get silenceDurationMs() { return automatic.value ? automaticSilenceMs : manualSilenceMs; },
   });
+  const canReplay = computed(() => phase.value === 'ready' ||
+    (phase.value === 'listening' && recorder.isRecording.value));
 
   function stop() {
     const run = currentRun;
@@ -36,13 +38,20 @@ export function useConversation() {
     error.value = message;
   }
 
-  async function listen(run: ConversationRun) {
+  function prepareForAnswer() {
+    phase.value = 'ready';
+    if (automatic.value) void startRecording();
+  }
+
+  async function startRecording() {
+    const run = currentRun;
+    if (!run || phase.value !== 'ready') return;
     phase.value = 'listening';
     try {
       await recorder.startRecording(({ blob, reason, hasVoice }) => {
         if (currentRun !== run) return;
         if (!hasVoice || blob.size === 0) {
-          void listen(run);
+          prepareForAnswer();
         } else if (reason === 'duration') {
           // TODO: Отправлять длинные реплики частями и проверять задержку на реальных устройствах.
           fail('Запись достигла предела в 10 минут. Откройте разговор и попробуйте более короткую реплику.');
@@ -55,6 +64,29 @@ export function useConversation() {
     }
   }
 
+  function playReply(run: ConversationRun, buffer: AudioBuffer, resumeAfterPlayback = false) {
+    const source = run.context.createBufferSource();
+    const analyser = run.context.createAnalyser();
+    source.buffer = buffer;
+    source.connect(analyser);
+    analyser.connect(run.context.destination);
+    source.onended = () => {
+      source.disconnect();
+      analyser.disconnect();
+      if (currentRun !== run) return;
+      playbackAnalyser.value = null;
+      if (recorder.isRecording.value) {
+        phase.value = 'listening';
+        if (resumeAfterPlayback || automatic.value) recorder.resumeRecording();
+      } else {
+        prepareForAnswer();
+      }
+    };
+    playbackAnalyser.value = analyser;
+    phase.value = 'playing';
+    source.start();
+  }
+
   async function playTurn(run: ConversationRun, audio?: Blob) {
     phase.value = 'waiting';
     try {
@@ -63,28 +95,28 @@ export function useConversation() {
       const buffer = await run.context.decodeAudioData(await reply.arrayBuffer());
       if (currentRun !== run) return;
 
-      const source = run.context.createBufferSource();
-      const analyser = run.context.createAnalyser();
-      source.buffer = buffer;
-      source.connect(analyser);
-      analyser.connect(run.context.destination);
-      source.onended = () => {
-        source.disconnect();
-        analyser.disconnect();
-        if (currentRun !== run) return;
-        playbackAnalyser.value = null;
-        void listen(run);
-      };
-      playbackAnalyser.value = analyser;
-      phase.value = 'playing';
-      source.start();
+      run.lastReply = buffer;
+      playReply(run, buffer);
     } catch (cause) {
       if (currentRun === run) fail(getApiErrorMessage(cause, 'Не удалось воспроизвести ответ.'));
     }
   }
 
+  function replay() {
+    const run = currentRun;
+    if (!run?.lastReply || !canReplay.value) return;
+    const resumeAfterPlayback = recorder.isRecording.value && !recorder.isPaused.value;
+    try {
+      if (resumeAfterPlayback) recorder.pauseRecording();
+      playReply(run, run.lastReply, resumeAfterPlayback);
+    } catch {
+      fail('Не удалось повторить реплику.');
+    }
+  }
+
   async function start() {
     if (currentRun || recorder.isStartingRecording.value) return;
+    automatic.value = false;
     error.value = null;
     let context: AudioContext;
     try {
@@ -94,7 +126,7 @@ export function useConversation() {
       return;
     }
 
-    const run = { context, controller: new AbortController() };
+    const run: ConversationRun = { context, controller: new AbortController(), lastReply: null };
     currentRun = run;
     phase.value = 'waiting';
     try {
@@ -117,14 +149,16 @@ export function useConversation() {
   }
 
   watch(automatic, (enabled) => {
-    if (enabled && recorder.isPaused.value) recorder.resumeRecording();
+    if (!enabled) return;
+    if (phase.value === 'ready') void startRecording();
+    if (phase.value === 'listening' && recorder.isPaused.value) recorder.resumeRecording();
   });
   onBeforeUnmount(stop);
 
   return {
-    phase, automatic, error, playbackAnalyser,
+    phase, automatic, error, playbackAnalyser, canReplay,
     isRecording: recorder.isRecording, isStartingRecording: recorder.isStartingRecording,
     isPaused: recorder.isPaused, recordingAnalyser: recorder.recordingAnalyser,
-    start, stop, togglePause, send,
+    start, stop, startRecording, togglePause, send, replay,
   };
 }
