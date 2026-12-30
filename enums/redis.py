@@ -3,6 +3,7 @@ from enum import StrEnum, unique
 
 @unique
 class RedisKey(StrEnum):
+    CONVERSATION = 'conversation'
     TRANSLATION_PRACTICE_ERRORS = 'translation-practice-errors'
     TRANSLATION_RECENT_TOPICS = 'translation-recent-topics'
     WORD_TRANSLATION = 'word-translation'

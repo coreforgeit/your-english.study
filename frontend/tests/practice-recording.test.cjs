@@ -5,7 +5,7 @@ const { load } = require('./helpers/loadFrontend.cjs');
 
 // Mount the real component's setup using Vue's renderer, without a browser or API.
 // Only browser media/timing APIs and external feature services are replaced.
-function mountPractice(t, { deferPermission = false, failStart = false, standaloneLimits = null } = {}) {
+function mountPractice(t, { deferPermission = false, failStart = false, standaloneLimits = null, conversation = false } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let now = 0;
   let volume = 128;
@@ -15,6 +15,7 @@ function mountPractice(t, { deferPermission = false, failStart = false, standalo
   const requests = [];
   const recorders = [];
   const contexts = [];
+  const replies = [];
   const track = { enabled: true, stopped: false, stop() { this.stopped = true; }, getSettings: () => ({}) };
   const stream = { active: true, getAudioTracks: () => [track], getTracks: () => [track] };
   const permission = deferPermission ? new Promise((resolve) => { resolvePermission = resolve; }) : Promise.resolve(stream);
@@ -29,6 +30,8 @@ function mountPractice(t, { deferPermission = false, failStart = false, standalo
       if (failStart) throw new Error('Не удалось запустить запись');
       this.state = 'recording';
     }
+    pause() { this.state = 'paused'; }
+    resume() { this.state = 'recording'; }
     stop() {
       this.stopCalls++;
       this.state = 'inactive';
@@ -42,8 +45,16 @@ function mountPractice(t, { deferPermission = false, failStart = false, standalo
   class FakeAudioContext {
     closed = false;
     constructor() { contexts.push(this); }
-    createMediaStreamSource() { return { connect() {} }; }
-    createAnalyser() { return { fftSize: 1024, getByteTimeDomainData: (samples) => samples.fill(volume) }; }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createAnalyser() {
+      return { fftSize: 1024, connect() {}, disconnect() {}, getByteTimeDomainData: (samples) => samples.fill(volume) };
+    }
+    async resume() {}
+    async decodeAudioData(buffer) { return buffer; }
+    createBufferSource() {
+      const source = { connect() {}, disconnect() {}, start() { replies.push(source); } };
+      return source;
+    }
     async close() { this.closed = true; }
   }
 
@@ -63,6 +74,7 @@ function mountPractice(t, { deferPermission = false, failStart = false, standalo
   const globals = {
     fetch: (...args) => {
       requests.push(args);
+      if (conversation) return Promise.resolve(new Response('voice', { headers: { 'Content-Type': 'audio/mpeg' } }));
       return new Promise(() => {});
     },
     console: { log() {}, warn() {}, error() {} },
@@ -70,6 +82,7 @@ function mountPractice(t, { deferPermission = false, failStart = false, standalo
     navigator: { mediaDevices: { getUserMedia: () => permission } },
     MediaRecorder: FakeMediaRecorder,
     AudioContext: FakeAudioContext,
+    AbortController,
     Blob,
     FormData,
     DOMException,
@@ -79,9 +92,16 @@ function mountPractice(t, { deferPermission = false, failStart = false, standalo
     requestAnimationFrame: (callback) => { frames.set(++frameSequence, callback); return frameSequence; },
     cancelAnimationFrame: (id) => frames.delete(id),
   };
-  const component = standaloneLimits
-    ? { setup: () => load('src/shared/audio/useAudioRecorder.ts', imports, globals).useAudioRecorder(standaloneLimits) }
-    : load('src/views/PracticeView.vue', imports, globals).default;
+  let component;
+  if (conversation) {
+    const { useConversation } = load('src/features/conversation/composables/useConversation.ts', imports, globals);
+    component = { setup: useConversation };
+  } else if (standaloneLimits) {
+    const { useAudioRecorder } = load('src/shared/audio/useAudioRecorder.ts', imports, globals);
+    component = { setup: () => useAudioRecorder(standaloneLimits) };
+  } else {
+    component = load('src/views/PracticeView.vue', imports, globals).default;
+  }
 
   const renderer = vue.createRenderer({
     createComment: () => ({}), insert() {}, remove() {}, parentNode: () => null, nextSibling: () => null,
@@ -90,16 +110,16 @@ function mountPractice(t, { deferPermission = false, failStart = false, standalo
   const app = renderer.createApp({
     setup() {
       const setup = component.setup({ mode: 'repeat' }, { expose() {} });
-      state = standaloneLimits ? setup : setup.session;
+      state = conversation || standaloneLimits ? setup : setup.session;
       return () => null;
     },
   });
   app.mount({});
-  if (!standaloneLimits) state.currentState.value.word = { id: 42, word: 'word', translations: ['слово'] };
+  if (!conversation && !standaloneLimits) state.currentState.value.word = { id: 42, word: 'word', translations: ['слово'] };
   t.after(() => app.unmount());
 
   return {
-    state, requests, recorders, contexts, track,
+    state, requests, recorders, contexts, track, replies,
     unmount: () => app.unmount(),
     grantPermission: () => resolvePermission(stream),
     async tick(ms) {
@@ -150,6 +170,81 @@ test('manual stop cancels the timer; the next recording gets a fresh 20 seconds'
   assert.equal(h.recorders[0].stopCalls, 1);
   assert.equal(h.recorders[1].stopCalls, 1);
   assert.equal(h.requests.length, 1);
+});
+
+test('conversation plays the opener before recording and sends after five seconds of silence', async (t) => {
+  const h = mountPractice(t, { conversation: true });
+  await h.state.start();
+  assert.equal(h.state.phase.value, 'playing');
+  assert.equal(h.recorders.length, 0);
+  assert.equal(h.requests[0][1].body, undefined);
+  h.replies[0].onended();
+  await new Promise(setImmediate);
+  assert.equal(h.recorders[0].state, 'recording');
+
+  h.frame(128);
+  await h.tick(5_000);
+  h.frame(128);
+  assert.equal(h.requests.length, 1);
+  h.frame(160);
+  h.frame(128);
+  await h.tick(4_999);
+  h.frame(128);
+  assert.equal(h.requests.length, 1);
+  await h.tick(1);
+  h.frame(128);
+  await new Promise(setImmediate);
+
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.requests[1][1].method, 'POST');
+  assert.equal(await h.requests[1][1].body.get('audio_file').text(), 'voice');
+  assert.equal(h.replies.length, 2);
+  assert.equal(h.track.enabled, false);
+  assert.equal(h.contexts.length, 1);
+  h.state.stop();
+  h.replies[1].onended();
+  assert.equal(h.track.stopped, true);
+  assert.equal(h.contexts[0].closed, true);
+  assert.equal(h.recorders.length, 1);
+});
+
+test('conversation manual mode keeps a paused recording and allows sending it from pause', async (t) => {
+  const h = mountPractice(t, { conversation: true });
+  await h.state.start();
+  h.state.automatic.value = false;
+  h.replies[0].onended();
+  await new Promise(setImmediate);
+  h.frame(160);
+  h.frame(128);
+  await h.tick(5_000);
+  h.frame(128);
+  h.state.togglePause();
+  assert.equal(h.recorders[0].state, 'paused');
+  await h.tick(30_000);
+  h.frame(128);
+  assert.equal(h.requests.length, 1);
+
+  h.state.send();
+  await new Promise(setImmediate);
+  assert.equal(h.requests.length, 2);
+  assert.equal(await h.requests[1][1].body.get('audio_file').text(), 'voice');
+});
+
+test('conversation manual mode sends after thirty seconds of silence', async (t) => {
+  const h = mountPractice(t, { conversation: true });
+  await h.state.start();
+  h.state.automatic.value = false;
+  h.replies[0].onended();
+  await new Promise(setImmediate);
+  h.frame(160);
+  h.frame(128);
+  await h.tick(29_999);
+  h.frame(128);
+  assert.equal(h.requests.length, 1);
+  await h.tick(1);
+  h.frame(128);
+  await new Promise(setImmediate);
+  assert.equal(h.requests.length, 2);
 });
 
 test('silence still stops early and cancels the duration timer', async (t) => {

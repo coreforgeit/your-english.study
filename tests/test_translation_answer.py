@@ -219,7 +219,7 @@ class TranslationAnswerRouterTest(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(invalid.status_code, expected)
                 missing = await client.post('/api/telegram-app/translation/answer', data=form)
                 self.assertEqual(missing.status_code, 422)
-                with patch('api.parsers.translation_answer.MAX_TRANSLATION_AUDIO_BYTES', 3):
+                with patch('api.parsers.audio.MAX_AUDIO_BYTES', 3):
                     large = await client.post('/api/telegram-app/translation/answer', data=form,
                                               files={'audio_file': ('answer.webm', b'four', 'audio/webm')})
                 self.assertEqual(large.status_code, 413)

@@ -27,6 +27,11 @@ export const router = createRouter({
       component: () => import('@/views/TranslationView.vue'),
     },
     {
+      path: '/conversation',
+      name: 'conversation',
+      component: () => import('@/views/ConversationView.vue'),
+    },
+    {
       path: '/dictionary',
       name: 'dictionary',
       component: () => import('@/views/DictionaryView.vue'),

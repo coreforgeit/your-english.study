@@ -220,10 +220,14 @@ onBeforeUnmount(() => notificationStream?.close());
           <span>Перевод</span>
         </RouterLink>
 
-        <button class="bottom-navigation-item" type="button" disabled aria-label="Разговор — скоро">
+        <RouterLink
+          class="bottom-navigation-item"
+          :class="{ active: route.name === 'conversation' }"
+          :to="{ name: 'conversation' }"
+        >
           <MessageCircle :size="22" />
           <span>Разговор</span>
-        </button>
+        </RouterLink>
       </nav>
 
       <div

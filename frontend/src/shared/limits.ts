@@ -1,5 +1,14 @@
 /** Ограничения фронтенда. Длительности заданы в миллисекундах. */
 export const APP_LIMITS = {
+  conversation: {
+    recording: {
+      maxDurationMs: 600_000,
+      minDurationMs: 500,
+      silenceThreshold: 0.025,
+    },
+    automaticSilenceMs: 5_000,
+    manualSilenceMs: 30_000,
+  },
   translation: {
     recording: {
       // Защитный предел — 10 минут; обычная остановка происходит по тишине.
@@ -11,7 +20,6 @@ export const APP_LIMITS = {
     },
     maxAudioBytes: 25 * 1024 * 1024,
   },
-  // Ограничения тренажёра слов; будущий тренажёр диалога получит отдельную группу.
   wordPractice: {
     recording: {
       maxDurationMs: 20_000,

@@ -8,13 +8,14 @@ export type RecordingLimits = {
   // Для длинных ответов учитываем тишину даже до первого произнесённого слова.
   stopOnInitialSilence?: boolean;
 };
-export type RecordedAudio = { blob: Blob; reason: RecordingStopReason };
+export type RecordedAudio = { blob: Blob; reason: RecordingStopReason; hasVoice: boolean };
 type FinishAudioCapture = (discard: boolean) => Promise<void>;
 type AttachAudioCapture = (source: MediaStreamAudioSourceNode) => Promise<FinishAudioCapture>;
 type ActiveRecording = {
   recorder: MediaRecorder;
   chunks: BlobPart[];
   reason: RecordingStopReason;
+  hasVoice: boolean;
   onComplete: (result: RecordedAudio) => void;
   finishCapture?: FinishAudioCapture;
   captureFinished?: Promise<void>;
@@ -31,19 +32,35 @@ const voiceAudioConstraints: MediaTrackConstraints = {
 const voiceMimeTypes = ['audio/webm;codecs=opus', 'audio/webm'];
 
 
+export function readAudioLevel(analyser: AnalyserNode, samples: Uint8Array<ArrayBuffer>) {
+  analyser.getByteTimeDomainData(samples);
+  let sum = 0;
+  for (const value of samples) {
+    const normalized = (value - 128) / 128;
+    sum += normalized * normalized;
+  }
+  return Math.sqrt(sum / samples.length);
+}
+
+
 export function useAudioRecorder(limits: RecordingLimits) {
   const isRecording = ref(false);
   const isStartingRecording = ref(false);
+  const isPaused = ref(false);
   const recordingStream = shallowRef<MediaStream | null>(null);
   const recordingAudioContext = shallowRef<AudioContext | null>(null);
   const recordingAnalyser = shallowRef<AnalyserNode | null>(null);
   const voiceDetectionFrame = ref<number | null>(null);
+  let recordingSource: MediaStreamAudioSourceNode | null = null;
+  let ownsAudioContext = false;
   let recordingTimeout: ReturnType<typeof setTimeout> | null = null;
   let activeRecording: ActiveRecording | null = null;
+  let recordingRequest = 0;
   let isUnmounted = false;
   let voiceDetected = false;
   let silenceStartedAt: number | null = null;
   let recordingStartedAt = 0;
+  let remainingDurationMs = 0;
 
   function setRecordingStreamEnabled(enabled: boolean) {
     recordingStream.value?.getAudioTracks().forEach((track) => {
@@ -93,36 +110,31 @@ export function useAudioRecorder(limits: RecordingLimits) {
     recordingStream.value = null;
   }
 
-  function stopVoiceDetection(captureFinished?: Promise<void>) {
+  function cancelVoiceFrame() {
     if (voiceDetectionFrame.value !== null) {
       cancelAnimationFrame(voiceDetectionFrame.value);
       voiceDetectionFrame.value = null;
     }
+  }
 
-    const context = recordingAudioContext.value;
-    const close = () => context?.close().catch((error: unknown) => {
-      console.error('Ошибка закрытия аудиоконтекста:', error);
-    });
-    if (captureFinished) void captureFinished.finally(close);
-    else void close();
+  function stopVoiceDetection(captureFinished?: Promise<void>) {
+    cancelVoiceFrame();
+    const context = ownsAudioContext ? recordingAudioContext.value : null;
+    const source = recordingSource;
+    const dispose = () => {
+      source?.disconnect();
+      void context?.close().catch((error: unknown) => {
+        console.error('Ошибка закрытия аудиоконтекста:', error);
+      });
+    };
+    if (captureFinished) void captureFinished.finally(dispose);
+    else dispose();
+    recordingSource = null;
     recordingAudioContext.value = null;
     recordingAnalyser.value = null;
     voiceDetected = false;
     silenceStartedAt = null;
     recordingStartedAt = 0;
-  }
-
-  function getVoiceVolume(analyser: AnalyserNode) {
-    const data = new Uint8Array(analyser.fftSize);
-    analyser.getByteTimeDomainData(data);
-
-    let sum = 0;
-    for (const value of data) {
-      const normalizedValue = (value - 128) / 128;
-      sum += normalizedValue * normalizedValue;
-    }
-
-    return Math.sqrt(sum / data.length);
   }
 
   function startVoiceDetection() {
@@ -132,8 +144,9 @@ export function useAudioRecorder(limits: RecordingLimits) {
       return;
     }
 
+    const samples = new Uint8Array(analyser.fftSize);
     const checkVoice = () => {
-      const volume = getVoiceVolume(analyser);
+      const volume = readAudioLevel(analyser, samples);
       const now = performance.now();
 
       if (volume >= limits.silenceThreshold) {
@@ -158,16 +171,46 @@ export function useAudioRecorder(limits: RecordingLimits) {
   }
 
 
-  function stopRecording(reason: RecordingStopReason = 'manual', discard = false) {
+  function clearRecordingTimeout() {
     if (recordingTimeout !== null) {
       clearTimeout(recordingTimeout);
       recordingTimeout = null;
     }
+  }
+
+  function startRecordingTimers() {
+    recordingStartedAt = performance.now();
+    silenceStartedAt = null;
+    recordingTimeout = setTimeout(() => stopRecording('duration'), remainingDurationMs);
+    startVoiceDetection();
+  }
+
+  function pauseRecording() {
+    if (activeRecording?.recorder.state !== 'recording') return;
+    activeRecording.recorder.pause();
+    remainingDurationMs = Math.max(0, remainingDurationMs - (performance.now() - recordingStartedAt));
+    clearRecordingTimeout();
+    cancelVoiceFrame();
+    setRecordingStreamEnabled(false);
+    isPaused.value = true;
+  }
+
+  function resumeRecording() {
+    if (activeRecording?.recorder.state !== 'paused') return;
+    setRecordingStreamEnabled(true);
+    activeRecording.recorder.resume();
+    isPaused.value = false;
+    startRecordingTimers();
+  }
+
+  function stopRecording(reason: RecordingStopReason = 'manual', discard = false) {
+    clearRecordingTimeout();
     const recording = activeRecording;
     activeRecording = null;
     if (recording) {
       recording.captureFinished = recording.finishCapture?.(discard);
       recording.reason = reason;
+      recording.hasVoice = voiceDetected;
       if (discard) {
         recording.recorder.onstop = null;
         recording.recorder.ondataavailable = null;
@@ -179,30 +222,44 @@ export function useAudioRecorder(limits: RecordingLimits) {
     stopVoiceDetection(recording?.captureFinished);
     setRecordingStreamEnabled(false);
     isRecording.value = false;
+    isPaused.value = false;
   }
 
-  async function startRecording(onComplete: (result: RecordedAudio) => void, attachCapture?: AttachAudioCapture) {
+  function releaseRecording() {
+    recordingRequest += 1;
+    stopRecording('manual', true);
+    releaseRecordingStream();
+  }
+
+  async function startRecording(
+    onComplete: (result: RecordedAudio) => void,
+    attachCapture?: AttachAudioCapture,
+    sharedContext?: AudioContext,
+  ) {
     if (isUnmounted || isStartingRecording.value || isRecording.value) {
       return;
     }
     isStartingRecording.value = true;
+    const request = recordingRequest;
     try {
       const stream = await getRecordingStream();
-      if (isUnmounted) {
+      if (request !== recordingRequest) {
         releaseRecordingStream();
         return;
       }
 
       const recorder = createVoiceMediaRecorder(stream);
-      const audioContext = new AudioContext();
+      const audioContext = sharedContext ?? new AudioContext();
+      ownsAudioContext = sharedContext === undefined;
       recordingAudioContext.value = audioContext;
       const source = audioContext.createMediaStreamSource(stream);
+      recordingSource = source;
       const analyser = audioContext.createAnalyser();
       analyser.fftSize = 1024;
       source.connect(analyser);
       recordingAnalyser.value = analyser;
 
-      const recording: ActiveRecording = { recorder, chunks: [], reason: 'manual', onComplete };
+      const recording: ActiveRecording = { recorder, chunks: [], reason: 'manual', hasVoice: false, onComplete };
       activeRecording = recording;
       if (attachCapture) {
         const finishCapture = await attachCapture(source);
@@ -217,18 +274,16 @@ export function useAudioRecorder(limits: RecordingLimits) {
       };
       recorder.onstop = async () => {
         if (recording.captureFinished) await recording.captureFinished;
-        if (isUnmounted) return;
+        if (request !== recordingRequest) return;
         const blob = new Blob(recording.chunks, { type: recorder.mimeType || 'audio/webm' });
-        recording.onComplete({ blob, reason: recording.reason });
+        recording.onComplete({ blob, reason: recording.reason, hasVoice: recording.hasVoice });
       };
       recorder.start();
-      // Таймер работает и без речи, и без кадров визуализатора.
-      recordingTimeout = setTimeout(() => stopRecording('duration'), limits.maxDurationMs);
       voiceDetected = false;
-      silenceStartedAt = null;
-      recordingStartedAt = performance.now();
+      remainingDurationMs = limits.maxDurationMs;
       isRecording.value = true;
-      startVoiceDetection();
+      // Таймер работает и без речи, и без кадров визуализатора.
+      startRecordingTimers();
     } catch (error) {
       stopRecording('manual', true);
       releaseRecordingStream();
@@ -240,9 +295,11 @@ export function useAudioRecorder(limits: RecordingLimits) {
 
   onUnmounted(() => {
     isUnmounted = true;
-    stopRecording('manual', true);
-    releaseRecordingStream();
+    releaseRecording();
   });
 
-  return { isRecording, isStartingRecording, recordingAnalyser, startRecording, stopRecording };
+  return {
+    isRecording, isStartingRecording, isPaused, recordingAnalyser,
+    startRecording, pauseRecording, resumeRecording, stopRecording, releaseRecording,
+  };
 }
