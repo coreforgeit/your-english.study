@@ -47,7 +47,7 @@ class UserSettingsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_get_returns_user_settings(self):
         session = AsyncMock()
-        session.scalar.return_value = self.make_settings()
+        session.scalar.side_effect = [self.make_settings(), None]
         current_user = CurrentTelegramUser(id=42, session_id='session')
 
         response = await get_user_settings(current_user, session)
@@ -58,6 +58,7 @@ class UserSettingsTest(unittest.IsolatedAsyncioTestCase):
                 'data': {
                     'selected_language_level_id': None,
                     'system_language_level_id': None,
+                    'language_level_grade': None,
                     'reminders_enabled': True,
                     'timezone': 'UTC',
                     'reminder_time': '20:00:00',
@@ -100,7 +101,7 @@ class UserSettingsTest(unittest.IsolatedAsyncioTestCase):
         )
         session = AsyncMock()
         session.commit.side_effect = lambda: events.append('committed')
-        session.scalar.return_value = self.make_settings()
+        session.scalar.side_effect = [self.make_settings(), None]
         current_user = CurrentTelegramUser(id=42, session_id='session')
 
         response = await update_user_settings(
@@ -115,20 +116,22 @@ class UserSettingsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events, ['committed', 'task_enqueued'])
 
     @patch('api.routers.user_settings.send_daily_word_learning_reminder')
-    async def test_patch_updates_timezone(self, reminder_task):
+    async def test_patch_updates_timezone_and_returns_effective_grade(self, reminder_task):
         reminder_task.kiq = AsyncMock()
         session = AsyncMock()
         settings = self.make_settings()
-        session.scalar.return_value = settings
+        session.scalar.side_effect = [settings, 4]
         current_user = CurrentTelegramUser(id=42, session_id='session')
 
         response = await update_user_settings(
-            UserSettingsUpdate(timezone='Europe/Berlin'),
+            UserSettingsUpdate(timezone='Europe/Berlin', selected_language_level_id=42),
             current_user,
             session,
         )
 
         self.assertEqual(settings.timezone, 'Europe/Berlin')
+        self.assertEqual(settings.selected_language_level_id, 42)
+        self.assertEqual(response.data.language_level_grade, 4)
         self.assertEqual(
             response.model_dump(mode='json')['data']['timezone'],
             'Europe/Berlin',

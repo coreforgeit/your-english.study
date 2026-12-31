@@ -1,6 +1,6 @@
 from datetime import time
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from enums import Timezone
 
@@ -16,6 +16,7 @@ class LanguageLevelData(BaseModel):
 class UserSettingsData(BaseModel):
     selected_language_level_id: int | None
     system_language_level_id: int | None
+    language_level_grade: int | None = Field(default=None, ge=1, le=6)
     reminders_enabled: bool
     timezone: Timezone | None
     reminder_time: time

@@ -1,4 +1,5 @@
-from typing import Annotated
+from dataclasses import dataclass
+from typing import Annotated, NotRequired
 
 import sqlalchemy as sa
 from pydantic import Field, TypeAdapter
@@ -7,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing_extensions import TypedDict
 
 from ai.client import get_openai_client
-from ai.conversation import ConversationMessage, generate_conversation_reply
+from ai.conversation import AnswerStarter, ConversationMessage, generate_conversation_reply
 from ai.errors import SpeechGenerationError
 from ai.speech import TextToSpeechService
 from ai.transcriptions import AudioTranscriptionService
@@ -32,9 +33,17 @@ return 1
 class ConversationState(TypedDict):
     topic: Annotated[str, Field(min_length=1)]
     messages: Annotated[list[ConversationMessage], Field(min_length=1)]
+    answer_starters: NotRequired[Annotated[list[AnswerStarter], Field(max_length=3)]]
 
 
 _conversation_state = TypeAdapter(ConversationState)
+
+
+@dataclass(frozen=True, slots=True)
+class ConversationTurn:
+    audio: bytes
+    text: str
+    answer_starters: list[str]
 
 
 class ConversationUnavailableError(Exception):
@@ -54,7 +63,7 @@ class ConversationService:
         self.session = session
         self.redis = redis
 
-    async def turn(self, user: CurrentTelegramUser, audio: AudioAnswerFile | None) -> bytes:
+    async def turn(self, user: CurrentTelegramUser, audio: AudioAnswerFile | None) -> ConversationTurn:
         key = f'{RedisKey.CONVERSATION}:{user.id}:{user.session_id}'
         saved = await self.redis.get(key)
         if saved is None and audio is not None:
@@ -64,7 +73,8 @@ class ConversationService:
             state = _conversation_state.validate_json(saved)
             topic, messages = state['topic'], state['messages']
             if audio is None:
-                return await self._speak(messages[-1]['content'])
+                text = messages[-1]['content']
+                return ConversationTurn(await self._speak(text), text, state.get('answer_starters', []))
         else:
             topic, messages = await self._choose_topic(), []
 
@@ -78,14 +88,16 @@ class ConversationService:
 
         # TODO: Проверить размер контекста и задержку на длинных диалогах перед частичной отправкой аудио.
         reply = await generate_conversation_reply(topic=topic, level=level.name, messages=messages)
-        reply_audio = await self._speak(reply)
+        reply_audio = await self._speak(reply.text)
         updated = _conversation_state.dump_json({
-            'topic': topic, 'messages': [*messages, {'role': 'assistant', 'content': reply}],
+            'topic': topic,
+            'messages': [*messages, {'role': 'assistant', 'content': reply.text}],
+            'answer_starters': reply.answer_starters,
         })
         # Две вкладки не должны перезаписать ход друг друга.
         if not await self.redis.eval(_SAVE_CONVERSATION, 1, key, saved or '', updated, SESSION_TTL_SECONDS):
             raise ConversationChangedError
-        return reply_audio
+        return ConversationTurn(reply_audio, reply.text, reply.answer_starters)
 
     async def _choose_topic(self) -> str:
         await ensure_default_translation_topics(self.session)

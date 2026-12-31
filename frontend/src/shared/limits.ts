@@ -6,8 +6,10 @@ export const APP_LIMITS = {
       minDurationMs: 500,
       silenceThreshold: 0.025,
     },
-    automaticSilenceMs: 5_000,
+    // По возрастанию уровней CEFR от A1 до C2.
+    automaticSilenceMsByGrade: [10_000, 8_000, 6_000, 4_000, 3_000, 3_000],
     manualSilenceMs: 30_000,
+    answerStarterDelayMs: 5_000,
   },
   translation: {
     recording: {

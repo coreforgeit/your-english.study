@@ -5,7 +5,9 @@ const { load } = require('./helpers/loadFrontend.cjs');
 
 // Mount the real component's setup using Vue's renderer, without a browser or API.
 // Only browser media/timing APIs and external feature services are replaced.
-function mountPractice(t, { deferPermission = false, failStart = false, standaloneLimits = null, conversation = false } = {}) {
+function mountPractice(t, {
+  deferPermission = false, failStart = false, standaloneLimits = null, conversation = false, conversationGrade = null,
+} = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let now = 0;
   let volume = 128;
@@ -52,7 +54,7 @@ function mountPractice(t, { deferPermission = false, failStart = false, standalo
     async resume() {}
     async decodeAudioData(buffer) { return buffer; }
     createBufferSource() {
-      const source = { connect() {}, disconnect() {}, start() { replies.push(source); } };
+      const source = { playbackRate: { value: 1 }, connect() {}, disconnect() {}, start() { replies.push(source); } };
       return source;
     }
     async close() { this.closed = true; }
@@ -74,15 +76,26 @@ function mountPractice(t, { deferPermission = false, failStart = false, standalo
   const globals = {
     fetch: (...args) => {
       requests.push(args);
-      if (conversation) return Promise.resolve(new Response('voice', { headers: { 'Content-Type': 'audio/mpeg' } }));
+      if (conversation) return Promise.resolve(Response.json({
+        audio_base64: 'dm9pY2U=',
+        text: `Reply ${requests.length}`,
+        answer_starters: ['I went to…', 'I spent time…', 'I stayed at…'],
+      }));
       return new Promise(() => {});
     },
     console: { log() {}, warn() {}, error() {} },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    localStorage: {
+      getItem: () => JSON.stringify({
+        selected_language_level_id: 42, system_language_level_id: null, language_level_grade: conversationGrade,
+        reminders_enabled: true, timezone: null, reminder_time: '20:00',
+      }),
+    },
     navigator: { mediaDevices: { getUserMedia: () => permission } },
     MediaRecorder: FakeMediaRecorder,
     AudioContext: FakeAudioContext,
     AbortController,
+    atob,
     Blob,
     FormData,
     DOMException,
@@ -172,24 +185,28 @@ test('manual stop cancels the timer; the next recording gets a fresh 20 seconds'
   assert.equal(h.requests.length, 1);
 });
 
-test('conversation plays the opener before recording and sends after five seconds of silence', async (t) => {
-  const h = mountPractice(t, { conversation: true });
+test('conversation plays the opener before recording and reveals a starter when automatic recording begins', async (t) => {
+  const h = mountPractice(t, { conversation: true, conversationGrade: 3 });
   await h.state.start();
   assert.equal(h.state.phase.value, 'playing');
   assert.equal(h.recorders.length, 0);
   assert.equal(h.requests[0][1].body, undefined);
+  assert.equal(h.requests[0][1].headers.get('Accept'), 'application/json');
+  assert.equal(h.state.visibleStarters.value.length, 0);
+  assert.equal(h.state.transcriptVisible.value, false);
   h.state.automatic.value = true;
   h.replies[0].onended();
   await new Promise(setImmediate);
   assert.equal(h.recorders[0].state, 'recording');
+  assert.deepEqual([...h.state.visibleStarters.value], ['I went to…']);
 
   h.frame(128);
-  await h.tick(5_000);
+  await h.tick(6_000);
   h.frame(128);
   assert.equal(h.requests.length, 1);
   h.frame(160);
   h.frame(128);
-  await h.tick(4_999);
+  await h.tick(5_999);
   h.frame(128);
   assert.equal(h.requests.length, 1);
   await h.tick(1);
@@ -213,11 +230,21 @@ test('conversation waits for manual recording after each reply and sends a pause
   const h = mountPractice(t, { conversation: true });
   await h.state.start();
   assert.equal(h.state.automatic.value, false);
+  await h.tick(5_000);
+  assert.equal(h.state.visibleStarters.value.length, 0);
   h.replies[0].onended();
-  await h.tick(35_000);
+  await h.tick(4_999);
+  assert.equal(h.state.visibleStarters.value.length, 0);
+  await h.tick(1);
   assert.equal(h.state.phase.value, 'ready');
   assert.equal(h.recorders.length, 0);
   assert.equal(h.requests.length, 1);
+  assert.deepEqual([...h.state.visibleStarters.value], ['I went to…']);
+  h.state.showAnswerStarters();
+  assert.equal(h.state.visibleStarters.value.length, 3);
+  assert.equal(h.requests.length, 1);
+  h.state.transcriptVisible.value = true;
+  assert.equal(h.state.replyDetails.value.text, 'Reply 1');
 
   await h.state.startRecording();
   assert.equal(h.recorders[0].state, 'recording');
@@ -235,13 +262,17 @@ test('conversation waits for manual recording after each reply and sends a pause
   await new Promise(setImmediate);
   assert.equal(h.requests.length, 2);
   assert.equal(await h.requests[1][1].body.get('audio_file').text(), 'voice');
+  assert.equal(h.state.transcriptVisible.value, false);
+  assert.equal(h.state.visibleStarters.value.length, 0);
+  assert.equal(h.state.replyDetails.value.text, 'Reply 2');
   h.replies[1].onended();
   assert.equal(h.state.phase.value, 'ready');
   assert.equal(h.recorders.length, 1);
   assert.equal(h.track.enabled, false);
 
-  h.state.replay();
+  h.state.replay(0.7);
   assert.equal(h.state.phase.value, 'playing');
+  assert.equal(h.replies[2].playbackRate.value, 0.7);
   assert.equal(h.replies[2].buffer, h.replies[1].buffer);
   assert.notEqual(h.replies[2].buffer, h.replies[0].buffer);
   h.replies[2].onended();
@@ -260,6 +291,7 @@ test('conversation manual mode sends after thirty seconds of silence', async (t)
   await h.tick(29_999);
   h.frame(128);
   assert.equal(h.requests.length, 1);
+  assert.equal(h.state.visibleStarters.value.length, 0);
   await h.tick(1);
   h.frame(128);
   await new Promise(setImmediate);
@@ -267,7 +299,7 @@ test('conversation manual mode sends after thirty seconds of silence', async (t)
 });
 
 test('conversation can enable automatic mode while ready and replay without losing the current recording', async (t) => {
-  const h = mountPractice(t, { conversation: true });
+  const h = mountPractice(t, { conversation: true, conversationGrade: 5 });
   await h.state.start();
   h.replies[0].onended();
   h.state.automatic.value = true;
@@ -275,6 +307,7 @@ test('conversation can enable automatic mode while ready and replay without losi
   h.frame(160);
 
   h.state.replay();
+  assert.equal(h.replies[1].playbackRate.value, 1);
   assert.equal(h.recorders[0].state, 'paused');
   assert.equal(h.track.enabled, false);
   assert.equal(h.replies[1].buffer, h.replies[0].buffer);
@@ -286,7 +319,7 @@ test('conversation can enable automatic mode while ready and replay without losi
   assert.equal(h.recorders.length, 1);
 
   h.frame(128);
-  await h.tick(5_000);
+  await h.tick(3_000);
   h.frame(128);
   await new Promise(setImmediate);
   assert.equal(h.requests.length, 2);
@@ -295,6 +328,25 @@ test('conversation can enable automatic mode while ready and replay without losi
   await h.state.start();
   assert.equal(h.state.automatic.value, false);
 });
+
+for (const [grade, silence] of [[1, 10_000], [2, 8_000], [3, 6_000], [4, 4_000], [5, 3_000], [6, 3_000], [null, 10_000]]) {
+  test(`conversation automatic mode uses ${silence / 1_000} seconds of silence for stored grade ${grade}`, async (t) => {
+    const h = mountPractice(t, { conversation: true, conversationGrade: grade });
+    await h.state.start();
+    h.state.automatic.value = true;
+    h.replies[0].onended();
+    await new Promise(setImmediate);
+    h.frame(160);
+    h.frame(128);
+    await h.tick(silence - 1);
+    h.frame(128);
+    assert.equal(h.requests.length, 1);
+    await h.tick(1);
+    h.frame(128);
+    await new Promise(setImmediate);
+    assert.equal(h.requests.length, 2);
+  });
+}
 
 test('silence still stops early and cancels the duration timer', async (t) => {
   const h = mountPractice(t);

@@ -6,6 +6,7 @@ import { apiRequest } from '@/shared/api/client';
 const userSettingsSchema = z.object({
   selected_language_level_id: z.number().int().nullable(),
   system_language_level_id: z.number().int().nullable(),
+  language_level_grade: z.number().int().min(1).max(6).nullish(),
   reminders_enabled: z.boolean(),
   timezone: z.string().min(1).max(64).nullable(),
   reminder_time: z.string(),
@@ -38,12 +39,9 @@ export type UserSettingsUpdate = {
 export const USER_SETTINGS_STORAGE_KEY = 'user_settings';
 
 export function getStoredUserSettings(): UserSettings | null {
-  const storedSettings = localStorage.getItem(USER_SETTINGS_STORAGE_KEY);
-  if (!storedSettings) {
-    return null;
-  }
-
   try {
+    const storedSettings = localStorage.getItem(USER_SETTINGS_STORAGE_KEY);
+    if (!storedSettings) return null;
     const parsedSettings = userSettingsSchema.safeParse(JSON.parse(storedSettings));
     return parsedSettings.success ? parsedSettings.data : null;
   } catch {

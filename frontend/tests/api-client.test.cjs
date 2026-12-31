@@ -192,12 +192,13 @@ test('manual review validates confirmation for the requested word', async () => 
 test('settings share transport, validation, JSON updates and structured errors', async () => {
   const settings = {
     selected_language_level_id: 1, system_language_level_id: null,
+    language_level_grade: 3,
     reminders_enabled: true, timezone: 'Asia/Tbilisi', reminder_time: '12:00',
   };
   const stored = new Map();
   let status = 200;
   const api = load('src/shared/settings/userSettings.ts', config, {
-    localStorage: { setItem: (key, value) => stored.set(key, value) },
+    localStorage: { setItem: (key, value) => stored.set(key, value), getItem: (key) => stored.get(key) },
     fetch: async (_url, init) => {
       assert.equal(init.headers.get('Content-Type'), 'application/json');
       assert.equal(JSON.parse(init.body).timezone, 'Asia/Tbilisi');
@@ -206,6 +207,7 @@ test('settings share transport, validation, JSON updates and structured errors',
   });
   assert.equal((await api.updateAndStoreUserSettings(settings)).timezone, 'Asia/Tbilisi');
   assert.equal(JSON.parse(stored.get('user_settings')).reminders_enabled, true);
+  assert.equal(api.getStoredUserSettings().language_level_grade, 3);
   status = 403;
   await assert.rejects(api.updateAndStoreUserSettings(settings), (error) =>
     error.kind === 'http' && error.status === 403 && error.message === 'Нет доступа');

@@ -1,5 +1,3 @@
-import logging
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +11,6 @@ from api.schemas.user_settings import (
 from api.services.user_settings import UserSettingsService
 from task_queue.tasks import send_daily_word_learning_reminder
 
-logger = logging.getLogger(__name__)
 router = APIRouter(prefix='/telegram-app/settings', tags=['user-settings'])
 
 
@@ -36,9 +33,8 @@ async def get_user_settings(
     current_user: CurrentTelegramUser = Depends(get_current_telegram_user),
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[UserSettingsData]:
-
-    logger.info(f'get_user_settings')
-    settings = await UserSettingsService(session).get_for_user(current_user.id)
+    service = UserSettingsService(session)
+    settings = await service.get_for_user(current_user.id)
     if settings is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -46,7 +42,7 @@ async def get_user_settings(
         )
 
     data = UserSettingsData.model_validate(settings)
-    logger.info(f'get_user_settings: {data}')
+    data.language_level_grade = await service.get_effective_language_level(current_user.id)
     return ApiResponse[UserSettingsData](
         data=data,
     )
@@ -58,7 +54,8 @@ async def update_user_settings(
     current_user: CurrentTelegramUser = Depends(get_current_telegram_user),
     session: AsyncSession = Depends(get_session),
 ) -> ApiResponse[UserSettingsData]:
-    settings = await UserSettingsService(session).update_for_user(
+    service = UserSettingsService(session)
+    settings = await service.update_for_user(
         current_user.id,
         payload.model_dump(exclude_unset=True),
     )
@@ -68,9 +65,9 @@ async def update_user_settings(
             detail='User settings not found',
         )
 
+    data = UserSettingsData.model_validate(settings)
+    data.language_level_grade = await service.get_effective_language_level(current_user.id)
     await session.commit()
     await send_daily_word_learning_reminder.kiq(user_id=current_user.id)
 
-    return ApiResponse[UserSettingsData](
-        data=UserSettingsData.model_validate(settings),
-    )
+    return ApiResponse[UserSettingsData](data=data)
