@@ -1,5 +1,6 @@
 from enums.ai import SpeechModel, SpeechVoice, TextModel, TranscriptionModel
 from enums.app import AppLaunchMode
+from enums.conversation import ConversationMode
 from enums.notifications import NotificationType
 from enums.reminders import ReminderKey
 from enums.redis import RedisChannel, RedisKey
@@ -24,6 +25,7 @@ __all__ = (
     'AppLaunchMode',
     'AnswerLanguage',
     'AnswerType',
+    'ConversationMode',
     'LearnedWordStatus',
     'NotificationType',
     'ReminderKey',

@@ -1,13 +1,20 @@
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 
-import { requestConversationTurn } from '@/features/conversation/api/conversationApi';
+import { requestConversationTurn, type ConversationRecording } from '@/features/conversation/api/conversationApi';
+import { createConversationMetrics } from '@/features/conversation/conversationMetrics';
 import { getApiErrorMessage } from '@/shared/api/client';
 import { useAudioRecorder } from '@/shared/audio/useAudioRecorder';
 import type { ConversationPhase } from '@/shared/conversation';
 import { APP_LIMITS } from '@/shared/limits';
 import { getStoredUserSettings } from '@/shared/settings/userSettings';
 
-type ConversationRun = { context: AudioContext; controller: AbortController; lastReply: AudioBuffer | null };
+type ConversationRun = {
+  context: AudioContext;
+  controller: AbortController;
+  metrics: ReturnType<typeof createConversationMetrics>;
+  lastReply: AudioBuffer | null;
+  replyEndedAt: number | null;
+};
 
 export function useConversation() {
   const phase = ref<ConversationPhase>('idle');
@@ -48,6 +55,7 @@ export function useConversation() {
   function showFirstStarter() {
     if (visibleStarterCount.value === 0 && replyDetails.value?.answerStarters.length) {
       visibleStarterCount.value = 1;
+      currentRun?.metrics.increment('automatic_starter_count');
     }
   }
 
@@ -55,12 +63,20 @@ export function useConversation() {
     if (canShowMoreStarters.value && replyDetails.value) {
       clearStarterTimer();
       visibleStarterCount.value = replyDetails.value.answerStarters.length;
+      currentRun?.metrics.increment('requested_starter_count');
     }
+  }
+
+  function toggleTranscript() {
+    if (!replyDetails.value) return;
+    transcriptVisible.value = !transcriptVisible.value;
+    if (transcriptVisible.value) currentRun?.metrics.increment('transcript_open_count');
   }
 
   function stop() {
     const run = currentRun;
     currentRun = null;
+    run?.metrics.finish();
     run?.controller.abort();
     recorder.releaseRecording();
     playbackAnalyser.value = null;
@@ -76,6 +92,7 @@ export function useConversation() {
 
   function prepareForAnswer() {
     phase.value = 'ready';
+    currentRun?.metrics.recordMode(automatic.value);
     if (automatic.value) {
       showFirstStarter();
       void startRecording();
@@ -90,7 +107,7 @@ export function useConversation() {
     automaticSilenceMs = automaticSilenceMsByGrade[grade - 1] ?? automaticSilenceMsByGrade[0];
     phase.value = 'listening';
     try {
-      await recorder.startRecording(({ blob, reason, hasVoice }) => {
+      await recorder.startRecording(({ blob, reason, hasVoice, activeSpeechMs, firstSpeechAt }) => {
         if (currentRun !== run) return;
         if (!hasVoice || blob.size === 0) {
           prepareForAnswer();
@@ -98,7 +115,11 @@ export function useConversation() {
           // TODO: Отправлять длинные реплики частями и проверять задержку на реальных устройствах.
           fail('Запись достигла предела в 10 минут. Откройте разговор и попробуйте более короткую реплику.');
         } else {
-          void playTurn(run, blob);
+          const delay = firstSpeechAt !== null && run.replyEndedAt !== null
+            ? Math.round(firstSpeechAt - run.replyEndedAt)
+            : null;
+          const responseDelayMs = delay !== null && delay >= 0 && delay <= 3_600_000 ? delay : null;
+          void playTurn(run, { audio: blob, activeSpeechMs, responseDelayMs });
         }
       }, undefined, run.context);
     } catch {
@@ -125,18 +146,20 @@ export function useConversation() {
     source.start();
   }
 
-  async function playTurn(run: ConversationRun, audio?: Blob) {
+  async function playTurn(run: ConversationRun, recording?: ConversationRecording) {
     phase.value = 'waiting';
     clearReplyDetails();
     try {
-      const reply = await requestConversationTurn(run.controller.signal, audio);
+      const reply = await requestConversationTurn(run.controller.signal, run.metrics.id, recording);
       if (currentRun !== run) return;
+      run.metrics.register();
       const buffer = await run.context.decodeAudioData(reply.audio);
       if (currentRun !== run) return;
 
       run.lastReply = buffer;
       replyDetails.value = { text: reply.text, answerStarters: reply.answerStarters };
       playReply(run, buffer, () => {
+        run.replyEndedAt = performance.now();
         if (!automatic.value && reply.answerStarters.length > 0) {
           starterTimer = setTimeout(() => {
             starterTimer = null;
@@ -157,6 +180,8 @@ export function useConversation() {
     try {
       if (resumeAfterPlayback) recorder.pauseRecording();
       playReply(run, run.lastReply, () => {
+        run.metrics.increment('replay_count');
+        if (rate < 1) run.metrics.increment('slow_replay_count');
         if (recorder.isRecording.value) {
           phase.value = 'listening';
           if (resumeAfterPlayback || automatic.value) recorder.resumeRecording();
@@ -181,7 +206,9 @@ export function useConversation() {
       return;
     }
 
-    const run: ConversationRun = { context, controller: new AbortController(), lastReply: null };
+    const run: ConversationRun = {
+      context, controller: new AbortController(), metrics: createConversationMetrics(), lastReply: null, replyEndedAt: null,
+    };
     currentRun = run;
     phase.value = 'waiting';
     try {
@@ -195,8 +222,12 @@ export function useConversation() {
   }
 
   function togglePause() {
-    if (recorder.isPaused.value) recorder.resumeRecording();
-    else recorder.pauseRecording();
+    if (recorder.isPaused.value) {
+      recorder.resumeRecording();
+    } else {
+      recorder.pauseRecording();
+      if (!automatic.value && recorder.isPaused.value) currentRun?.metrics.increment('manual_pause_count');
+    }
   }
 
   function send() {
@@ -204,15 +235,20 @@ export function useConversation() {
   }
 
   watch(automatic, (enabled) => {
+    if (currentRun && currentRun.replyEndedAt !== null) currentRun.metrics.recordMode(enabled);
     if (!enabled) return;
     if (phase.value === 'ready') prepareForAnswer();
     if (phase.value === 'listening' && recorder.isPaused.value) recorder.resumeRecording();
   });
-  onBeforeUnmount(stop);
+  onMounted(() => window.addEventListener('pagehide', stop));
+  onBeforeUnmount(() => {
+    window.removeEventListener('pagehide', stop);
+    stop();
+  });
 
   return {
     phase, automatic, error, playbackAnalyser, canReplay,
-    replyDetails, transcriptVisible, visibleStarters, canShowMoreStarters, showAnswerStarters,
+    replyDetails, transcriptVisible, visibleStarters, canShowMoreStarters, showAnswerStarters, toggleTranscript,
     isRecording: recorder.isRecording, isStartingRecording: recorder.isStartingRecording,
     isPaused: recorder.isPaused, recordingAnalyser: recorder.recordingAnalyser,
     start, stop, startRecording, togglePause, send, replay,

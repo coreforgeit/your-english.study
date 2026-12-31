@@ -1,9 +1,10 @@
 import json
 import unittest
 from base64 import b64decode
-from datetime import time
+from datetime import UTC, datetime, time, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import httpx
 from fastapi import FastAPI
@@ -51,14 +52,21 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
         return patcher.start()
 
     async def _save(self, _script, num_keys, key, expected, updated, ttl):
-        self.assertEqual((num_keys, key, ttl), (1, self.key, 3600))
-        self.assertEqual(expected, self.redis.get.return_value or '')
+        self.assertEqual((num_keys, key), (1, self.key))
+        self.assertIn(ttl, (0, 3600))
+        if expected != (self.redis.get.return_value or ''):
+            return 0
         self.redis.get.return_value = updated.decode()
         return 1
 
-    async def post(self, file=None, *, accept='application/json'):
+    async def post(self, file=None, *, accept='application/json', data=None):
         files = {'audio_file': file} if file is not None else None
-        return await self.client.post('/api/telegram-app/conversation', files=files, headers={'Accept': accept})
+        return await self.client.post('/api/telegram-app/conversation', files=files, data=data, headers={'Accept': accept})
+
+    async def report(self, visit_id, counts=None, **flags):
+        return await self.client.post('/api/telegram-app/conversation/metrics', json={
+            'visit_id': visit_id, 'counts': counts or {}, **flags,
+        })
 
     async def test_voice_turns_persist_full_context_and_resume_with_latest_answer(self) -> None:
         first = await self.post()
@@ -151,6 +159,64 @@ class ConversationTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['data']['language_level_grade'], 4)
+
+    async def test_metrics_merge_with_turns_and_exclude_time_between_visits(self) -> None:
+        clock = self._patch('datetime', MagicMock())
+        started = datetime(2027, 1, 3, 12, tzinfo=UTC)
+        clock.now.return_value = started
+        visit_id = str(uuid4())
+        self.assertEqual((await self.post(data={'visit_id': visit_id})).status_code, 200)
+
+        answer = ConversationReply(text='Where did you go?', answer_starters=['I visited…'])
+        counts = {
+            'replay_count': 2, 'slow_replay_count': 1, 'transcript_open_count': 1,
+            'automatic_starter_count': 1, 'requested_starter_count': 1, 'manual_pause_count': 1,
+        }
+
+        async def generate_during_metrics_update(**_):
+            self.assertEqual((await self.report(visit_id, counts, used_manual=True)).status_code, 204)
+            return answer
+
+        self.generate.side_effect = generate_during_metrics_update
+        self.transcribe.return_value.text = 'I walked, I WALKED; don’t don\'t.'
+        clock.now.return_value = started + timedelta(seconds=10)
+        result = await self.post(('voice.webm', b'voice', 'audio/webm'), data={
+            'visit_id': visit_id, 'active_speech_ms': '3000', 'response_delay_ms': '2500',
+        })
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(self.generate.await_count, 2)
+
+        clock.now.return_value = started + timedelta(seconds=15)
+        self.assertEqual((await self.report(visit_id, counts, ended=True)).status_code, 204)
+        clock.now.return_value = started + timedelta(seconds=25)
+        self.assertEqual((await self.report(visit_id, {'replay_count': 1}, ended=True)).status_code, 204)
+        self.assertEqual(self.redis.eval.await_args.args[-1], 0)
+
+        second_visit = str(uuid4())
+        clock.now.return_value = started + timedelta(seconds=45)
+        self.assertEqual((await self.post(data={'visit_id': second_visit})).status_code, 200)
+        clock.now.return_value = started + timedelta(seconds=50)
+        self.assertEqual((await self.report(second_visit, used_automatic=True, ended=True)).status_code, 204)
+
+        metrics = json.loads(self.redis.get.return_value)['metrics']
+        self.assertEqual(datetime.fromisoformat(metrics['started_at']), started)
+        self.assertEqual(datetime.fromisoformat(metrics['ended_at']), started + timedelta(seconds=50))
+        self.assertEqual(metrics['original_topic'], 'Travel')
+        self.assertEqual(metrics['assistant_level'], 'B1')
+        self.assertEqual(metrics['mode'], 'mixed')
+        self.assertEqual(metrics['duration_ms'], 20_000)
+        self.assertEqual(metrics['active_speech_ms'], 3000)
+        self.assertEqual((metrics['user_turn_count'], metrics['assistant_turn_count']), (1, 2))
+        self.assertEqual((metrics['user_word_count'], metrics['unique_word_form_count']), (6, 3))
+        self.assertEqual(metrics['average_words_per_turn'], 6)
+        self.assertEqual(metrics['words_per_minute'], 120)
+        self.assertEqual(metrics['average_response_delay_ms'], 2500)
+        self.assertEqual(metrics['actions'], counts)
+
+    async def test_visit_updates_require_a_registered_visit_and_consistent_counts(self) -> None:
+        await self.post(data={'visit_id': str(uuid4())})
+        self.assertEqual((await self.report(str(uuid4()))).status_code, 409)
+        self.assertEqual((await self.report(str(uuid4()), {'slow_replay_count': 2})).status_code, 422)
 
 
 class ConversationReplyTest(unittest.IsolatedAsyncioTestCase):

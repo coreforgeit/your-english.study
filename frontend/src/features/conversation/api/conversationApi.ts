@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { ApiError, apiRequest } from '@/shared/api/client';
+import type { ConversationVisitUpdate } from '@/shared/conversation';
 
 const conversationTurnSchema = z.object({
   audio_base64: z.string().min(1),
@@ -8,12 +9,18 @@ const conversationTurnSchema = z.object({
   answer_starters: z.array(z.string().trim().min(1)).max(3),
 });
 
-export async function requestConversationTurn(signal: AbortSignal, audio?: Blob) {
-  let body: FormData | undefined;
-  if (audio) {
-    body = new FormData();
-    const extension = audio.type.includes('mp4') ? 'm4a' : 'webm';
-    body.append('audio_file', audio, `conversation.${extension}`);
+export type ConversationRecording = { audio: Blob; activeSpeechMs: number; responseDelayMs: number | null };
+
+export async function requestConversationTurn(
+  signal: AbortSignal, visitId: string, recording?: ConversationRecording,
+) {
+  const body = new FormData();
+  body.append('visit_id', visitId);
+  if (recording) {
+    const extension = recording.audio.type.includes('mp4') ? 'm4a' : 'webm';
+    body.append('audio_file', recording.audio, `conversation.${extension}`);
+    body.append('active_speech_ms', String(recording.activeSpeechMs));
+    if (recording.responseDelayMs !== null) body.append('response_delay_ms', String(recording.responseDelayMs));
   }
 
   const reply = await apiRequest('/api/telegram-app/conversation', conversationTurnSchema, {
@@ -27,4 +34,10 @@ export async function requestConversationTurn(signal: AbortSignal, audio?: Blob)
     throw new ApiError('invalid-response', 'Сервер вернул некорректную аудиозапись.', { cause });
   }
   throw new ApiError('invalid-response', 'Сервер не вернул голосовую реплику.');
+}
+
+export function reportConversationVisit(update: ConversationVisitUpdate, keepalive: boolean) {
+  return apiRequest('/api/telegram-app/conversation/metrics', z.undefined(), {
+    method: 'POST', json: update, keepalive,
+  });
 }

@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { webcrypto } = require('node:crypto');
 const { test } = require('node:test');
 const vue = require('vue');
 const { load } = require('./helpers/loadFrontend.cjs');
@@ -15,6 +16,8 @@ function mountPractice(t, {
   let resolvePermission;
   const frames = new Map();
   const requests = [];
+  const metricsRequests = [];
+  const browserWindow = new EventTarget();
   const recorders = [];
   const contexts = [];
   const replies = [];
@@ -75,6 +78,10 @@ function mountPractice(t, {
   };
   const globals = {
     fetch: (...args) => {
+      if (conversation && args[0].endsWith('/conversation/metrics')) {
+        metricsRequests.push(args[1]);
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
       requests.push(args);
       if (conversation) return Promise.resolve(Response.json({
         audio_base64: 'dm9pY2U=',
@@ -95,6 +102,8 @@ function mountPractice(t, {
     MediaRecorder: FakeMediaRecorder,
     AudioContext: FakeAudioContext,
     AbortController,
+    crypto: webcrypto,
+    window: browserWindow,
     atob,
     Blob,
     FormData,
@@ -132,7 +141,7 @@ function mountPractice(t, {
   t.after(() => app.unmount());
 
   return {
-    state, requests, recorders, contexts, track, replies,
+    state, requests, recorders, contexts, track, replies, metricsRequests, browserWindow,
     unmount: () => app.unmount(),
     grantPermission: () => resolvePermission(stream),
     async tick(ms) {
@@ -190,7 +199,7 @@ test('conversation plays the opener before recording and reveals a starter when 
   await h.state.start();
   assert.equal(h.state.phase.value, 'playing');
   assert.equal(h.recorders.length, 0);
-  assert.equal(h.requests[0][1].body, undefined);
+  assert.equal(h.requests[0][1].body.get('audio_file'), null);
   assert.equal(h.requests[0][1].headers.get('Accept'), 'application/json');
   assert.equal(h.state.visibleStarters.value.length, 0);
   assert.equal(h.state.transcriptVisible.value, false);
@@ -243,7 +252,7 @@ test('conversation waits for manual recording after each reply and sends a pause
   h.state.showAnswerStarters();
   assert.equal(h.state.visibleStarters.value.length, 3);
   assert.equal(h.requests.length, 1);
-  h.state.transcriptVisible.value = true;
+  h.state.toggleTranscript();
   assert.equal(h.state.replyDetails.value.text, 'Reply 1');
 
   await h.state.startRecording();
@@ -347,6 +356,53 @@ for (const [grade, silence] of [[1, 10_000], [2, 8_000], [3, 6_000], [4, 4_000],
     assert.equal(h.requests.length, 2);
   });
 }
+
+test('conversation reports speech with the turn and flushes action counts when leaving the page', async (t) => {
+  const h = mountPractice(t, { conversation: true });
+  await h.state.start();
+  const visitId = h.requests[0][1].body.get('visit_id');
+  h.replies[0].onended();
+  await h.tick(5_000);
+  h.state.showAnswerStarters();
+  h.state.toggleTranscript();
+  h.state.toggleTranscript();
+  h.state.toggleTranscript();
+
+  h.state.replay();
+  h.replies[1].onended();
+  h.state.replay(0.7);
+  h.replies[2].onended();
+  await h.state.startRecording();
+  h.frame(160);
+  await h.tick(40);
+  h.frame(160);
+  await h.tick(20);
+  h.frame(128);
+  h.state.togglePause();
+  await h.tick(1_000);
+  h.frame(128);
+  h.state.send();
+  await new Promise(setImmediate);
+
+  const uploaded = h.requests[1][1].body;
+  assert.equal(uploaded.get('visit_id'), visitId);
+  assert.equal(uploaded.get('active_speech_ms'), '60');
+  assert.equal(uploaded.get('response_delay_ms'), '5000');
+  assert.equal(JSON.parse(h.metricsRequests[0].body).ended, false);
+
+  h.browserWindow.dispatchEvent(new Event('pagehide'));
+  const finalMetrics = h.metricsRequests.at(-1);
+  assert.equal(finalMetrics.keepalive, true);
+  assert.deepEqual(JSON.parse(finalMetrics.body), {
+    visit_id: visitId, used_manual: true, used_automatic: false, ended: true,
+    counts: {
+      replay_count: 2, slow_replay_count: 1, transcript_open_count: 2,
+      automatic_starter_count: 1, requested_starter_count: 1, manual_pause_count: 1,
+    },
+  });
+  await h.state.start();
+  assert.notEqual(h.requests.at(-1)[1].body.get('visit_id'), visitId);
+});
 
 test('silence still stops early and cancels the duration timer', async (t) => {
   const h = mountPractice(t);

@@ -8,7 +8,13 @@ export type RecordingLimits = {
   // Для длинных ответов учитываем тишину даже до первого произнесённого слова.
   stopOnInitialSilence?: boolean;
 };
-export type RecordedAudio = { blob: Blob; reason: RecordingStopReason; hasVoice: boolean };
+export type RecordedAudio = {
+  blob: Blob;
+  reason: RecordingStopReason;
+  hasVoice: boolean;
+  activeSpeechMs: number;
+  firstSpeechAt: number | null;
+};
 type FinishAudioCapture = (discard: boolean) => Promise<void>;
 type AttachAudioCapture = (source: MediaStreamAudioSourceNode) => Promise<FinishAudioCapture>;
 type ActiveRecording = {
@@ -16,6 +22,8 @@ type ActiveRecording = {
   chunks: BlobPart[];
   reason: RecordingStopReason;
   hasVoice: boolean;
+  activeSpeechMs: number;
+  firstSpeechAt: number | null;
   onComplete: (result: RecordedAudio) => void;
   finishCapture?: FinishAudioCapture;
   captureFinished?: Promise<void>;
@@ -139,17 +147,26 @@ export function useAudioRecorder(limits: RecordingLimits) {
 
   function startVoiceDetection() {
     const analyser = recordingAnalyser.value;
+    const recording = activeRecording;
 
-    if (!analyser) {
+    if (!analyser || !recording) {
       return;
     }
 
     const samples = new Uint8Array(analyser.fftSize);
+    let previousVoiceAt: number | null = null;
     const checkVoice = () => {
       const volume = readAudioLevel(analyser, samples);
       const now = performance.now();
+      if (previousVoiceAt !== null) {
+        // Долгий промежуток между кадрами при свёрнутом приложении не считаем речью.
+        recording.activeSpeechMs += Math.min(now - previousVoiceAt, 100);
+      }
+      previousVoiceAt = null;
 
       if (volume >= limits.silenceThreshold) {
+        previousVoiceAt = now;
+        recording.firstSpeechAt ??= now;
         voiceDetected = true;
         silenceStartedAt = null;
       } else if (voiceDetected || limits.stopOnInitialSilence) {
@@ -259,7 +276,9 @@ export function useAudioRecorder(limits: RecordingLimits) {
       source.connect(analyser);
       recordingAnalyser.value = analyser;
 
-      const recording: ActiveRecording = { recorder, chunks: [], reason: 'manual', hasVoice: false, onComplete };
+      const recording: ActiveRecording = {
+        recorder, chunks: [], reason: 'manual', hasVoice: false, activeSpeechMs: 0, firstSpeechAt: null, onComplete,
+      };
       activeRecording = recording;
       if (attachCapture) {
         const finishCapture = await attachCapture(source);
@@ -276,7 +295,10 @@ export function useAudioRecorder(limits: RecordingLimits) {
         if (recording.captureFinished) await recording.captureFinished;
         if (request !== recordingRequest) return;
         const blob = new Blob(recording.chunks, { type: recorder.mimeType || 'audio/webm' });
-        recording.onComplete({ blob, reason: recording.reason, hasVoice: recording.hasVoice });
+        recording.onComplete({
+          blob, reason: recording.reason, hasVoice: recording.hasVoice,
+          activeSpeechMs: Math.round(recording.activeSpeechMs), firstSpeechAt: recording.firstSpeechAt,
+        });
       };
       recorder.start();
       voiceDetected = false;

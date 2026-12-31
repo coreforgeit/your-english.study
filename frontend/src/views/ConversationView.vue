@@ -8,7 +8,7 @@ import StartDialog from '@/shared/components/StartDialog.vue';
 
 const {
   phase, automatic, error, playbackAnalyser, recordingAnalyser, canReplay,
-  replyDetails, transcriptVisible, visibleStarters, canShowMoreStarters, showAnswerStarters,
+  replyDetails, transcriptVisible, visibleStarters, canShowMoreStarters, showAnswerStarters, toggleTranscript,
   isRecording, isStartingRecording, isPaused, start, stop, startRecording, togglePause, send, replay,
 } = useConversation();
 
@@ -99,7 +99,7 @@ watch(analyser, (current, _previous, onCleanup) => {
             :label="transcriptVisible ? 'Скрыть текст' : 'Показать текст'"
             severity="secondary"
             :aria-expanded="transcriptVisible"
-            @click="transcriptVisible = !transcriptVisible"
+            @click="toggleTranscript"
           />
           <Button
             v-if="replyDetails?.answerStarters.length"
